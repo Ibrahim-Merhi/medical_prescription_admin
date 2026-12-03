@@ -24,9 +24,9 @@ Use a separate least-privilege machine identity for future telemetry. Implement 
 
 As the built-in Administrator, open **Manage HIS integration credentials** from the control center. Both fields use Frappe Password storage. Keep the site encryption key in the site's protected backup process, separate from routine diagnostic exports.
 
-Use the optional local credential provider below for the supplied Bash fallback.
+Use the optional local credential provider below for both OmniSync engines.
 
-### OmniSync Bash fallback
+### OmniSync Python engine and Bash fallback
 
 The optional credential provider serves the saved Frappe fields over a Unix socket on the same host as the Frappe site. Systemd owns the socket, and the provider independently checks the connecting UID. The provider has no HTTP route. A process running under the OmniSync account can retrieve the API credentials by design, so dedicate that account to the integration.
 
@@ -34,8 +34,8 @@ On hospital staging, an OS administrator should:
 
 1. Install or migrate the app. In the control center, enter credentials for the existing restricted HIS integration identity.
 2. Review both unit files in `integrations/omnisync`. Set the Frappe site and bench paths and match the actual Frappe and OmniSync users. Keep `SocketUser` and `--account` aligned. Install the units under `/etc/systemd/system`, reload systemd, then enable and start `mpa-his-credentials.socket`.
-3. Install `read_curl_config.py` in the OmniSync working directory. Apply `hisscript-credentials.patch` to a staging copy of the exact **redacted** Bash script supplied for this change using `patch -p1`. Rebase the patch if the live script differs. Keep the existing cron wrapper and lock. The Bash script expects the socket at `/run/mpa-his-credentials.sock` unless `MPA_HIS_CREDENTIAL_SOCKET` specifies another location.
-4. Verify that only the OmniSync account can connect, then test the Bash health check and a synthetic HIS import on an isolated share. The patched script verifies TLS. Add the hospital CA to the operating system trust store if staging uses a private CA.
-5. Keep the previous script in restricted backup storage for rollback. To roll back, restore the previous script through the established OmniSync deployment process, then disable the socket. Avoid committing the previous script if it contains embedded credentials.
+3. Install `read_curl_config.py` in the OmniSync working directory. Apply `hisscript-credentials.patch` to a staging copy of the exact **redacted** Bash script supplied for this change using `patch -p1`. Rebase the patch if the live script differs. Apply `omnisync-fast-credentials.patch` to a staging copy of the supplied `omnisync_fast.py` using `patch -p1`. Rebase it if the live script differs. Keep the existing cron wrapper and lock. Both engines expect the socket at `/run/mpa-his-credentials.sock` unless `MPA_HIS_CREDENTIAL_SOCKET` specifies another location.
+4. Verify that only the OmniSync account can connect, then test the API health check and a synthetic HIS import on an isolated share in both execution modes. Both engines verify TLS certificates. Add the hospital CA to the operating system trust store if staging uses a private CA.
+5. Keep the previous scripts in restricted backup storage for rollback. To roll back, restore both scripts through the established OmniSync deployment process, then disable the socket. Keep any script containing embedded credentials out of Git.
 
-The patch covers only the supplied Bash fallback. Review and adapt the primary Python engine separately before production deployment.
+The Python engine reads its credentials when a processing pass reaches the API health check. Update both credentials together in ERPNext when rotating the token. Stage and verify both engine patches with the same provider before production deployment.

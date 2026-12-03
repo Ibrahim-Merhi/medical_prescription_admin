@@ -6,19 +6,30 @@ import socket
 import sys
 
 
+AUTH_CONFIG = re.compile(
+    rb'header = "Authorization: token ([A-Za-z0-9_-]{1,256}):([A-Za-z0-9_-]{1,256})"\n'
+)
+
+
+def read_credentials(socket_path):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        connection.connect(socket_path)
+        with connection.makefile("rb") as stream:
+            config = stream.read(550)
+    match = AUTH_CONFIG.fullmatch(config)
+    if not match:
+        raise ValueError("Invalid response from HIS credential provider")
+    return match[1].decode("ascii"), match[2].decode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("socket_path")
     args = parser.parse_args()
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(10)
-            connection.connect(args.socket_path)
-            with connection.makefile("rb") as stream:
-                config = stream.read(550)
-        if not re.fullmatch(rb'header = "Authorization: token [A-Za-z0-9_-]{1,256}:[A-Za-z0-9_-]{1,256}"\n', config):
-            raise ValueError
-        sys.stdout.buffer.write(config)
+        key, secret = read_credentials(args.socket_path)
+        print(f'header = "Authorization: token {key}:{secret}"')
     except (OSError, ValueError):
         print("HIS API credentials unavailable", file=sys.stderr)
         return 1
