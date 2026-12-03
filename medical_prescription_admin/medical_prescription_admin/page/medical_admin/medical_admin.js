@@ -275,7 +275,80 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         updateSource();
     }
 
-    function importReport(parent, report) {
+    function fileLookup(parent) {
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "Find a HIS file", panel);
+        const form = element("form", "", panel, "mpa-run-controls");
+        const label = element("label", "Exact TXT filename or medical file number", form);
+        const query = element("input", "", label, "form-control");
+        query.required = true;
+        query.maxLength = 72;
+        const submit = element("button", "Search files", form, "btn btn-primary btn-sm");
+        submit.type = "submit";
+        const results = element("div", "", panel);
+        const status = element("p", "", panel);
+        status.setAttribute("role", "status");
+
+        function details(title, rows, empty) {
+            element("h3", title, results);
+            if (!rows.length) {
+                element("p", empty, results);
+                return;
+            }
+            const list = element("ul", "", results);
+            for (const [label, route] of rows) {
+                const item = element("li", "", list);
+                if (route) link(item, label, route);
+                else item.textContent = label;
+            }
+        }
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            submit.disabled = true;
+            results.replaceChildren();
+            status.textContent = "Searching…";
+            try {
+                const result = await frappe.xcall("medical_prescription_admin.his_search.search", { query: query.value });
+                status.textContent = "";
+                element("p", "Medical file " + result.medical_file +
+                    (result.case_number ? " · Case " + result.case_number : ""), results);
+                details("Indexed file locations", result.files.map((file) => [
+                    file.name + " · " + file.location + " · " + file.size + " bytes · " +
+                    new Date(file.modified * 1000).toLocaleString(),
+                ]), result.available ? "No files matched in the index." : "The server file index is unavailable.");
+                if (result.available) {
+                    const unscanned = result.folders.filter((folder) => folder.status !== "Scanned");
+                    if (unscanned.length) element("p", "Incomplete coverage: " + unscanned.map(
+                        (folder) => folder.label + " (" + folder.status + ")").join(", "), results);
+                    element("p", "File index captured " + result.collected_at, results);
+                    if (result.limited) element("p", "Showing up to 50 matches. Use an exact filename to narrow the results.", results);
+                }
+                details("Patient records", result.patients.map((row) => [
+                    row.patient_name || row.name, "/desk/patient/" + encodeURIComponent(row.name),
+                ]), "No matching patient records returned.");
+                details("Inpatient records", result.admissions.map((row) => [
+                    row.name + " · " + row.custom_case_number + " · " + (row.status || "Status unavailable"),
+                    "/desk/inpatient-record/" + encodeURIComponent(row.name),
+                ]), "No matching inpatient records returned.");
+                details("Recent processing attempts", result.attempts.map((row) => [
+                    row.filename + " · " + row.result,
+                ]), "No matching attempts in the recent import snapshot.");
+            } catch {
+                status.textContent = "File lookup failed. Check the filename or medical file number.";
+            } finally {
+                submit.disabled = false;
+            }
+        });
+
+        return (filename) => {
+            query.value = filename;
+            panel.scrollIntoView({ block: "nearest" });
+            form.requestSubmit();
+        };
+    }
+
+    function importReport(parent, report, openFile) {
         const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
         element("h2", "HIS file processing report", panel);
         if (!report.available) {
@@ -306,7 +379,9 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             const body = element("tbody", "", table);
             for (const row of rows) {
                 const tr = element("tr", "", body);
-                element("td", row.filename, tr);
+                const file = element("button", row.filename, element("td", "", tr), "btn btn-link btn-sm");
+                file.type = "button";
+                file.addEventListener("click", () => openFile(row.filename));
                 element("td", row.result, tr);
             }
         });
@@ -444,7 +519,8 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             records("Transaction Deletion Records", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
             serverRuns(content, data.omnisync);
-            importReport(content, data.omnisync);
+            const openFile = fileLookup(content);
+            importReport(content, data.omnisync, openFile);
             logExplorer(content);
             uploadPreview(content);
 

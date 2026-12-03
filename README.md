@@ -80,3 +80,11 @@ Set `mpa_omnisync_report_path` to the absolute snapshot path in the staging site
 The dashboard reads only the structured snapshot. It shows recognized events from the recent tails of `last_run.txt`, `runs.log`, `cron.log`, and `run.log`. It includes timestamps, source, engine, result, exit code, duration and counters when available. It does not expose raw tracebacks, patient data, or arbitrary server files. Absence of a recognized error or a recent snapshot does not prove a cron job succeeded.
 
 **HIS file processing report** also reads recent rows from `upload_log.csv` and `upload_edit_log.csv`. It shows the original HIS filename and the outcome reported by ERPNext. A patient edit file can create an admission, so the report displays the file type separately from the API outcome. The CSV formats do not include row timestamps. The report uses append order within each source and does not infer a processing time or confirm archival. Filenames contain medical-file and case identifiers. Keep the report directory access restricted.
+
+### HIS filename and medical-file lookup
+
+The app can search an optional read-only SQLite index maintained by the OmniSync service account. It indexes filenames, folder labels, file sizes and modification times. It does not copy TXT contents. The dashboard separately shows current ERPNext Patient and Inpatient Record matches and recent import outcomes. A matching archived filename does not establish that the current clinical fields equal the archived revision.
+
+Install `his_catalog.py` as a standalone host script and run it as `rootnini` with `--nas-root`, `--log-directory`, and `--output` arguments. Use the existing restricted Medical Admin report directory so the Frappe account can read the resulting index. Set the site config key `mpa_his_catalog_path` to the index's absolute path. Schedule it separately from the every-minute run report, for example every 10 minutes, after checking the initial scan time.
+
+The scanner checks the named NAS folders and local quarantine, plus directories literally named `deleted` and `skipped`. Unknown, missing, or inaccessible directories are identified as unavailable. A missing result does not prove that a file was deleted, nor does a skipped ERPNext attempt imply that a file exists in a skipped folder. The scan does not follow directory or entry symlinks.
