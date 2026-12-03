@@ -76,6 +76,25 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         const paging = element("div", "", panel, "mpa-log-paging");
         const previous = element("button", "Previous", paging, "btn btn-default btn-sm");
         const next = element("button", "Next", paging, "btn btn-default btn-sm");
+        const exportButton = element("button", "Export this page", paging, "btn btn-default btn-sm");
+        let reportRows = [];
+        exportButton.disabled = true;
+        exportButton.addEventListener("click", () => {
+            function csvCell(value) {
+                let text = String(value ?? "");
+                if (/^\s*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text;
+                return '"' + text.replaceAll('"', '""') + '"';
+            }
+            const rows = [["Record", "Timestamp", "Category or status"],
+                ...reportRows.map((row) => [row.name, row.time, row.state])];
+            const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+            const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+            const download = document.createElement("a");
+            download.href = url;
+            download.download = "medical-admin-events.csv";
+            download.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
         let offset = 0;
         let pageSize = 25;
         let activeFilters;
@@ -84,7 +103,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         };
 
         async function fetchEvents(target) {
-            search.disabled = previous.disabled = next.disabled = true;
+            search.disabled = previous.disabled = next.disabled = exportButton.disabled = true;
             results.replaceChildren();
             notice.textContent = "Loading events…";
             try {
@@ -95,6 +114,8 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                     notice.textContent = data.available ? "No matching records." : "This source is unavailable.";
                     return;
                 }
+                reportRows = data.rows;
+                exportButton.disabled = false;
                 pageSize = data.page_size;
                 const table = element("table", "", results);
                 const header = element("tr", "", element("thead", "", table));
@@ -125,6 +146,61 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         previous.addEventListener("click", () => fetchEvents(Math.max(0, offset - pageSize)));
         next.addEventListener("click", () => fetchEvents(offset + pageSize));
         form.requestSubmit();
+    }
+
+    function uploadPreview(parent) {
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "HIS TXT validation", panel);
+        element("p", "Preview an admission or patient edit and check its identifiers against ERPNext.", panel);
+        const form = element("form", "", panel, "mpa-log-filters");
+        const label = element("label", "", form);
+        element("span", "HIS file", label);
+        const upload = element("input", "", label, "form-control");
+        upload.type = "file";
+        upload.accept = ".txt,text/plain";
+        upload.required = true;
+        const submit = element("button", "Validate TXT", form, "btn btn-primary btn-sm");
+        submit.type = "submit";
+        const status = element("p", "", panel);
+        status.setAttribute("role", "status");
+        const output = element("dl", "", panel, "mpa-health");
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            output.replaceChildren();
+            const file = upload.files[0];
+            if (!file || file.size > 256 * 1024) {
+                status.textContent = "Choose a TXT file of up to 256 KB.";
+                return;
+            }
+            submit.disabled = true;
+            status.textContent = "Validating file…";
+            try {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const chunks = [];
+                for (let offset = 0; offset < bytes.length; offset += 8192) {
+                    chunks.push(String.fromCharCode(...bytes.slice(offset, offset + 8192)));
+                }
+                const data = await frappe.xcall("medical_prescription_admin.his_preview.preview_txt", {
+                    filename: file.name, content: btoa(chunks.join("")),
+                });
+                status.textContent = data.errors.length ? data.errors.join(" ") : "File passed validation.";
+                for (const [label, value] of [
+                    ["File type", data.type], ["Medical file", data.medical_file],
+                    ["Case number", data.case_number], ["Records", data.rows],
+                    ["Blank rows ignored", data.blank_lines], ["ERPNext match", data.reconciliation || "Review required"],
+                    ["Service and floor", data.services.map(([service, floor]) => service + " / " + floor).join(", ") || "—"],
+                ]) {
+                    const item = element("div", "", output, "mpa-panel");
+                    element("dt", label, item);
+                    element("dd", String(value), item);
+                }
+            } catch {
+                status.textContent = "The file could not be validated. Check the message above.";
+            } finally {
+                submit.disabled = false;
+            }
+        });
     }
 
     async function load() {
@@ -165,6 +241,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             records("Transaction deletion", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
             logExplorer(content);
+            uploadPreview(content);
 
             const integration = element("section", "", content, "mpa-panel");
             element("h2", "HIS integration", integration);

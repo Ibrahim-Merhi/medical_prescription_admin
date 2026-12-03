@@ -1,0 +1,86 @@
+{
+  "21": [
+    "CHOLERA 4th",
+    "03 - Third Floor"
+  ],
+  "18": [
+    "Reserve 4th floor",
+    "09 - Reserve"
+  ],
+  "1": [
+    "Cardiology",
+    "04 - Fourth Floor"
+  ],
+  "7": [
+    "Intensive Care Unit",
+    "04 - Fourth Floor"
+  ],
+  "5": [
+    "CCU/CSU",
+    "04 - Fourth Floor"
+  ],
+  "22": [
+    "Medicine",
+    "03 - Third Floor"
+  ],
+  "3": [
+    "Surgery",
+    "03 - Third Floor"
+  ],
+  "19": [
+    "Maternity Labor",
+    "02 - Second Floor"
+  ],
+  "17": [
+    "Pouponiere",
+    "02 - Second Floor"
+  ],
+  "8": [
+    "Maternity",
+    "02 - Second Floor"
+  ],
+  "4": [
+    "Neonat",
+    "02 - Second Floor"
+  ],
+  "11": [
+    "One Day",
+    "01 - First Floor"
+  ],
+  "10": [
+    "Hemato",
+    "01 - First Floor"
+  ],
+  "9": [
+    "Pediatrics",
+    "01 - First Floor"
+  ],
+  "01": [
+    "Cardiology",
+    "04 - Fourth Floor"
+  ],
+  "03": [
+    "Surgery",
+    "03 - Third Floor"
+  ],
+  "04": [
+    "Neonat",
+    "02 - Second Floor"
+  ],
+  "05": [
+    "CCU/CSU",
+    "04 - Fourth Floor"
+  ],
+  "07": [
+    "Intensive Care Unit",
+    "04 - Fourth Floor"
+  ],
+  "08": [
+    "Maternity",
+    "02 - Second Floor"
+  ],
+  "09": [
+    "Pediatrics",
+    "01 - First Floor"
+  ]
+}
