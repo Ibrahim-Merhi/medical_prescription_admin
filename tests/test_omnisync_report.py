@@ -1,3 +1,4 @@
+import csv
 import json
 from pathlib import Path
 import tempfile
@@ -30,3 +31,27 @@ class OmniSyncReportTests(unittest.TestCase):
                 {"Syntax failure", "Fallback activated", "Run completed"},
             )
             self.assertIn("run.log", result["missing"])
+
+    def test_import_history_uses_api_outcome_and_omits_raw_values(self):
+        with tempfile.TemporaryDirectory() as working:
+            root = Path(working)
+            filename = "E_0000012_0054.txt"
+            with (root / "upload_edit_log.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
+                for action in ("created", "case_updated", "active_admission"):
+                    writer.writerow([
+                        filename, "Synthetic patient", "0000012", "0054",
+                        "Synthetic practitioner", "Synthetic service", "Synthetic floor",
+                        json.dumps({"message": {"status": "success", "action": action}}),
+                    ])
+            data = collect(root)
+            output = root / "report.json"
+            output.write_text(json.dumps(data), encoding="utf-8")
+            self.assertNotIn("Synthetic patient", output.read_text(encoding="utf-8"))
+            result = read_report(output)["imports"]
+            self.assertIsNone(result["upload_log.csv"])
+            self.assertEqual(
+                [row["result"] for row in result["upload_edit_log.csv"]],
+                ["Active admission conflict", "Existing admission updated", "Admission created"],
+            )
+            self.assertEqual(result["upload_edit_log.csv"][0]["filename"], filename)

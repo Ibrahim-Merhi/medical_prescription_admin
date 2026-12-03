@@ -1,6 +1,7 @@
 """Collect structured OmniSync run facts without exporting raw log lines."""
 
 import argparse
+import csv
 from datetime import datetime, timezone
 import json
 import os
@@ -10,6 +11,15 @@ import tempfile
 
 
 LOGS = ("last_run.txt", "runs.log", "cron.log", "run.log")
+IMPORT_LOGS = {"upload_log.csv": "A", "upload_edit_log.csv": "E"}
+HIS_FILENAME = re.compile(r"[AE]_[0-9]{1,32}_[0-9]{1,32}\.txt")
+IMPORT_ACTIONS = {
+    "created": "Admission created",
+    "case_updated": "Existing admission updated",
+    "active_admission": "Active admission conflict",
+}
+IMPORT_RESULTS = {*IMPORT_ACTIONS.values(), "Already exists", "Retry pending", "Failed", "Unclassified"}
+
 TAIL_BYTES = 64 * 1024
 MAX_EVENTS = 50
 TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
@@ -90,6 +100,76 @@ def _tail(path):
         return stream.read(TAIL_BYTES).decode("utf-8", errors="replace").splitlines()
 
 
+
+def _import_result(raw):
+    if raw.startswith("RETRY_LATER:"):
+        return "Retry pending"
+    if raw == "SKIPPED: case already exists in ERPNext":
+        return "Already exists"
+    if "Already Admission Scheduled Patient" in raw:
+        return "Active admission conflict"
+    if raw.startswith(("ERROR:", "CONNECTION_ERROR:", "INVALID_JSON:", "INVALID_API_MESSAGE:", "CURL_ERROR(", "SKIPPED:")):
+        return "Failed"
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return "Unclassified"
+    if not isinstance(payload, dict):
+        return "Unclassified"
+    if "exc_type" in payload or "exception" in payload:
+        return "Failed"
+    message = payload.get("message")
+    if not isinstance(message, dict):
+        return "Unclassified"
+    if message.get("status") in ("error", "failed", "failure"):
+        return "Failed"
+    action = message.get("action")
+    return IMPORT_ACTIONS.get(action, "Unclassified") if isinstance(action, str) else "Unclassified"
+
+
+def collect_imports(directory):
+    reports = {}
+    for source, kind in IMPORT_LOGS.items():
+        try:
+            rows = _tail(directory / source)
+        except OSError:
+            reports[source] = None
+            continue
+        events = []
+        for line in reversed(rows):
+            try:
+                fields = next(csv.reader([line.lstrip("\ufeff")], strict=True), [])
+            except csv.Error:
+                continue
+            if len(fields) != 8 or not HIS_FILENAME.fullmatch(fields[0]) or fields[0][0] != kind:
+                continue
+            events.append({"filename": fields[0], "result": _import_result(fields[-1])})
+            if len(events) == MAX_EVENTS:
+                break
+        reports[source] = events
+    return reports
+
+
+def _read_imports(raw):
+    reports = {}
+    for source, kind in IMPORT_LOGS.items():
+        rows = raw.get(source)
+        if not isinstance(rows, list):
+            reports[source] = None
+            continue
+        reports[source] = []
+        for row in rows[:MAX_EVENTS]:
+            if not isinstance(row, dict):
+                continue
+            name, result = row.get("filename"), row.get("result")
+            if (
+                isinstance(name, str) and HIS_FILENAME.fullmatch(name) and name[0] == kind
+                and isinstance(result, str) and result in IMPORT_RESULTS
+            ):
+                reports[source].append({"filename": name, "result": result})
+    return reports
+
+
 def collect(directory):
     events = []
     missing = []
@@ -116,6 +196,7 @@ def collect(directory):
         "collected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "missing": missing,
         "events": events[:MAX_EVENTS],
+        "imports": collect_imports(directory),
     }
 
 
@@ -142,6 +223,7 @@ def read_report(path):
         "collected_at": collected.isoformat(timespec="seconds"),
         "missing": [source for source in LOGS if source in data["missing"]],
         "events": events,
+        "imports": _read_imports(data.get("imports", {})),
         "stale": not 0 <= age < 180,
     }
 

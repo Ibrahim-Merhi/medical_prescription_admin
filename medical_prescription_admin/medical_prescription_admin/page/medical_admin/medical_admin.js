@@ -232,6 +232,46 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         updateSource();
     }
 
+    function importReport(parent, report) {
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "HIS file processing report", panel);
+        if (!report.available) {
+            element("p", report.reason, panel);
+            return;
+        }
+        element("p", "Latest entries in each OmniSync import log. The outcome describes ERPNext processing. Check the NAS separately for archival.", panel);
+        if (report.stale) element("p", "Snapshot is stale. Recent imports may be missing.", panel);
+        const controls = element("div", "", panel, "mpa-run-controls");
+        const label = element("label", "File type", controls);
+        const source = element("select", "", label, "form-control");
+        element("option", "Admission files (A)", source).value = "upload_log.csv";
+        element("option", "Patient edit files (E)", source).value = "upload_edit_log.csv";
+        const results = element("div", "", panel);
+        function render() {
+            results.replaceChildren();
+            const rows = report.imports?.[source.value];
+            if (!rows) {
+                element("p", "Import log unavailable. Check that the updated collector has refreshed the snapshot.", results);
+                return;
+            }
+            if (!rows.length) {
+                element("p", "No HIS files found in the recent log entries.", results);
+                return;
+            }
+            const table = element("table", "", results);
+            const heading = element("tr", "", element("thead", "", table));
+            for (const column of ["HIS file", "ERPNext outcome"]) element("th", column, heading);
+            const body = element("tbody", "", table);
+            for (const row of rows) {
+                const tr = element("tr", "", body);
+                element("td", row.filename, tr);
+                element("td", row.result, tr);
+            }
+        }
+        source.addEventListener("change", render);
+        render();
+    }
+
     function uploadPreview(parent) {
         const panel = element("section", "", parent, "mpa-panel mpa-log-panel mpa-upload");
         element("h2", "HIS TXT validation", panel);
@@ -359,6 +399,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             records("Transaction Deletion Records", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
             serverRuns(content, data.omnisync);
+            importReport(content, data.omnisync);
             logExplorer(content);
             uploadPreview(content);
 
