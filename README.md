@@ -52,3 +52,7 @@ On the authorized hospital console, check the following without copying secrets,
 - In ERPNext, confirm Allow Guest is off, review the integration user's roles, and inspect the Unique settings on the Patient medical-file field and Inpatient Record case-number field.
 
 Verify the full integration with synthetic files in both engine modes. Include valid and invalid authentication, duplicate and concurrent cases, conflicting patient identifiers, archive behavior, NAS outages, and rollback. Pin the verified revision before deploying the independent app or changing the production integration.
+
+### Blank HIS records
+
+The engine patches skip blank or whitespace-only lines. A new file with no non-blank records enters the existing failure path and is not registered as a successful import. Validate on staging with LF and CRLF fixtures, Arabic text, blank rows around valid rows, and empty files before replacing either hospital engine.
