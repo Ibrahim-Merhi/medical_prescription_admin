@@ -2,6 +2,7 @@ import frappe
 from frappe.utils import get_system_timezone, now_datetime
 
 from medical_prescription_admin.authorization import require_administrator
+from medical_prescription_admin.operations import host_health
 
 
 @frappe.whitelist(methods=["GET"])
@@ -12,6 +13,7 @@ def load_overview():
     deletion_available = frappe.db.exists("DocType", "Transaction Deletion Record")
     return {
         "site": frappe.local.site,
+        "host_health": host_health(),
         "checked_at": now_datetime().strftime("%Y-%m-%d %H:%M:%S"),
         "timezone": get_system_timezone(),
         "database": frappe.db.sql("SELECT 1") == ((1,),),

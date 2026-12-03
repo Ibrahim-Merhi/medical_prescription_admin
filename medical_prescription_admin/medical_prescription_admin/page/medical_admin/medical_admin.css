@@ -43,3 +43,16 @@
 .mpa-desk tbody tr:last-child td { border-bottom: 0; }
 .mpa-desk a { text-decoration: underline; text-underline-offset: .15em; }
 .mpa-desk a + p, .mpa-desk .mpa-status { margin-top: .5rem; }
+
+.mpa-desk .mpa-log-panel { margin-bottom: 1rem; }
+.mpa-desk .mpa-log-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: end;
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+.mpa-desk .mpa-log-filters label { margin: 0; }
+.mpa-desk .mpa-log-filters label span { display: block; margin-bottom: .25rem; }
+.mpa-desk .mpa-log-filters button { justify-self: start; }
+.mpa-desk .mpa-log-paging { display: flex; gap: .5rem; margin-top: .75rem; }

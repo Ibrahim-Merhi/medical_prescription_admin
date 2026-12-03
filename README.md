@@ -1,6 +1,6 @@
 # Medical Prescription Administration
 
-Independent Frappe v16 application for the Medical Administration Control Center. Version 0.1.0 provides an Administrator-only launcher and a read-only site check. The application adds no clinical fields or records, starts no background service, and makes no HIS or NAS requests.
+Independent Frappe v16 application for the Medical Administration Control Center. The Administrator-only Desk view provides site checks, web-host health, recent ERPNext events, and HIS credential settings. The application adds no clinical fields or records, starts no background service, and makes no HIS or NAS requests.
 
 ## Install on an isolated development site
 
@@ -56,3 +56,11 @@ Verify the full integration with synthetic files in both engine modes. Include v
 ### Blank HIS records
 
 The engine patches skip blank or whitespace-only lines. A new file with no non-blank records enters the existing failure path and is not registered as a successful import. Validate on staging with LF and CRLF fixtures, Arabic text, blank rows around valid rows, and empty files before replacing either hospital engine.
+
+## ERPNext operations and log exploration
+
+Open **Medical Admin** from the Desk grid. **Web host** reports Linux memory utilization, the filesystem that contains the Frappe site, and the one-minute system load. System load is a load average, not a CPU utilization percentage. The measurements describe the web host; an independent OmniSync or NAS host requires separate telemetry.
+
+**Log Explorer** searches ERPNext Error Log, Integration Request, and Transaction Deletion Record by date range and exact record ID. It displays up to 25 records per page. Error categories are based on recognized text in the source log, and serve as investigation labels rather than verified root causes. The explorer returns record references, timestamps, categories and statuses. The corresponding Frappe record is available through its Desk link to an authorized Administrator.
+
+Complete hospital acceptance still requires verified host telemetry, OmniSync execution and registry history, an incident lifecycle, controlled manual imports and archive recovery, NAS reconciliation, clinical regression, alert and audit coverage, and a documented defensive security assessment. These operations need approved staging access and synthetic records before deployment.
