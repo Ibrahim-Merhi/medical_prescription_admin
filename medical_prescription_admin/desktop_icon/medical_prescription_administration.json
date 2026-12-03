@@ -1,0 +1,14 @@
+{
+ "app": "medical_prescription_admin",
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon_type": "App",
+ "idx": 100,
+ "label": "Medical Prescription Administration",
+ "link": "/medical-administration",
+ "link_type": "External",
+ "logo_url": "/assets/medical_prescription_admin/control-center.svg",
+ "name": "Medical Prescription Administration",
+ "roles": [],
+ "standard": 1
+}
