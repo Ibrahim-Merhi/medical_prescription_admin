@@ -3,6 +3,17 @@ from frappe.utils import get_system_timezone, now_datetime
 
 from medical_prescription_admin.authorization import require_administrator
 from medical_prescription_admin.operations import host_health
+from medical_prescription_admin.omnisync_report import read_report
+
+
+def _omnisync():
+    path = frappe.conf.get("mpa_omnisync_report_path")
+    if not path:
+        return {"available": False, "reason": "Server log collector is not configured."}
+    try:
+        return {"available": True, **read_report(path)}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {"available": False, "reason": "Server log snapshot is unavailable or invalid."}
 
 
 @frappe.whitelist(methods=["GET"])
@@ -14,6 +25,7 @@ def load_overview():
     return {
         "site": frappe.local.site,
         "host_health": host_health(),
+        "omnisync": _omnisync(),
         "checked_at": now_datetime().strftime("%Y-%m-%d %H:%M:%S"),
         "timezone": get_system_timezone(),
         "database": frappe.db.sql("SELECT 1") == ((1,),),

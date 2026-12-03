@@ -64,3 +64,17 @@ Open **Medical Admin** from the Desk grid. **Web host** reports Linux memory uti
 **Log Explorer** searches ERPNext Error Log, Integration Request, and Transaction Deletion Record by date range and exact record ID. It displays up to 25 records per page. Error categories are based on recognized text in the source log, and serve as investigation labels rather than verified root causes. The explorer returns record references, timestamps, categories and statuses. The corresponding Frappe record is available through its Desk link to an authorized Administrator.
 
 Complete hospital acceptance still requires verified host telemetry, OmniSync execution and registry history, an incident lifecycle, controlled manual imports and archive recovery, NAS reconciliation, clinical regression, alert and audit coverage, and a documented defensive security assessment. These operations need approved staging access and synthetic records before deployment.
+
+### OmniSync server and cron activity
+
+Run the collector under the existing OmniSync service account on staging. It needs read access to the four OmniSync logs and write access to a dedicated report directory. Give the Frappe service account read access only to the report directory and snapshot through the directory's group ACL. Verify the permissions before scheduling the collector.
+
+```sh
+python3 /path/to/medical_prescription_admin/medical_prescription_admin/omnisync_report.py \
+    --log-directory /path/to/omnisync \
+    --output /path/to/report-directory/omnisync.json
+```
+
+Set `mpa_omnisync_report_path` to the absolute snapshot path in the staging site's configuration. Schedule the collector separately from OmniSync. A 60-second collection interval is compatible with the dashboard's three-minute stale indicator. Monitor the collector's exit status through the host scheduler.
+
+The dashboard reads only the structured snapshot. It shows recognized events from the recent tails of `last_run.txt`, `runs.log`, `cron.log`, and `run.log`. It includes timestamps, source, engine, result, exit code, duration and counters when available. It does not expose raw tracebacks, patient data, or arbitrary server files. Absence of a recognized error or a recent snapshot does not prove a cron job succeeded.

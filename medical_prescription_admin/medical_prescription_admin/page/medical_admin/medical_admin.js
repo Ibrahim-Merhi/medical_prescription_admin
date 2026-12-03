@@ -148,6 +148,37 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         form.requestSubmit();
     }
 
+    function serverRuns(parent, report) {
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "OmniSync server and cron activity", panel);
+        if (!report.available) {
+            element("p", report.reason, panel);
+            return;
+        }
+        element("p", "Snapshot " + report.collected_at + (report.stale ? " · Stale" : ""), panel);
+        if (report.missing.length) element("p", "Unavailable logs: " + report.missing.join(", "), panel);
+        if (!report.events.length) {
+            element("p", "No recognized events in the recent logs.", panel);
+            return;
+        }
+
+        const table = element("table", "", panel);
+        const header = element("tr", "", element("thead", "", table));
+        for (const label of ["Server time", "Log", "Engine", "Result", "Exit", "Duration", "Checks / sent / errors / retry"]) {
+            element("th", label, header);
+        }
+        const body = element("tbody", "", table);
+        for (const event of report.events) {
+            const row = element("tr", "", body);
+            const counts = [event.checks, event.sent, event.errors, event.retry];
+            for (const value of [
+                event.time, event.source, event.engine, event.result, event.exit_code,
+                event.duration === null ? null : event.duration + " s",
+                counts.every((value) => value === null) ? null : counts.map((value) => value ?? "—").join(" / "),
+            ]) element("td", String(value ?? "—"), row);
+        }
+    }
+
     function uploadPreview(parent) {
         const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
         element("h2", "HIS TXT validation", panel);
@@ -240,6 +271,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             records("Recent errors", data.errors, "creation", "error-log", operations);
             records("Transaction deletion", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
+            serverRuns(content, data.omnisync);
             logExplorer(content);
             uploadPreview(content);
 
