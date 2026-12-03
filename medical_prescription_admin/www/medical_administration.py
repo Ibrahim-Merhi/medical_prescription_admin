@@ -4,6 +4,7 @@ from frappe.utils import now_datetime
 from medical_prescription_admin.authorization import require_administrator
 
 no_cache = 1
+sitemap = 0
 
 
 def get_context(context):
