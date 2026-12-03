@@ -34,8 +34,21 @@ On hospital staging, an OS administrator should:
 
 1. Install or migrate the app. In the control center, enter credentials for the existing restricted HIS integration identity.
 2. Review both unit files in `integrations/omnisync`. Set the Frappe site and bench paths and match the actual Frappe and OmniSync users. Keep `SocketUser` and `--account` aligned. Install the units under `/etc/systemd/system`, reload systemd, then enable and start `mpa-his-credentials.socket`.
-3. Install `read_curl_config.py` in the OmniSync working directory. Apply `hisscript-credentials.patch` to a staging copy of the exact **redacted** Bash script supplied for this change using `patch -p1`. Rebase the patch if the live script differs. Apply `omnisync-fast-credentials.patch` to a staging copy of the supplied `omnisync_fast.py` using `patch -p1`. Rebase it if the live script differs. Keep the existing cron wrapper and lock. Both engines expect the socket at `/run/mpa-his-credentials.sock` unless `MPA_HIS_CREDENTIAL_SOCKET` specifies another location.
+3. Install `read_curl_config.py` in the OmniSync working directory. Apply `hisscript-credentials.patch` to a staging copy of the exact **redacted** Bash script supplied for this change using `patch -p1`. Rebase the patch if the live script differs. Apply `omnisync-fast-credentials.patch` to a staging copy of the supplied `omnisync_fast.py` using `patch -p1`. Rebase it if the live script differs. Apply `omnisync-cron-status.patch` to the supplied cron wrapper using `patch -p1`. Keep the existing cron schedule and shared lock. Both engines stop when the NAS is unmounted and leave mount recovery to the host administrator. Both engines expect the socket at `/run/mpa-his-credentials.sock` unless `MPA_HIS_CREDENTIAL_SOCKET` specifies another location.
 4. Verify that only the OmniSync account can connect, then test the API health check and a synthetic HIS import on an isolated share in both execution modes. Both engines verify TLS certificates. Add the hospital CA to the operating system trust store if staging uses a private CA.
 5. Keep the previous scripts in restricted backup storage for rollback. To roll back, restore both scripts through the established OmniSync deployment process, then disable the socket. Keep any script containing embedded credentials out of Git.
 
 The Python engine reads its credentials when a processing pass reaches the API health check. Update both credentials together in ERPNext when rotating the token. Stage and verify both engine patches with the same provider before production deployment.
+
+## Production readiness
+
+The current release is a launcher, site checks, and an optional HIS credential handoff. Hospital staging must verify the live Server Script's dedicated caller authorization, POST-only imports, patient and case identity checks, and database uniqueness before enabling production writes.
+
+On the authorized hospital console, check the following without copying secrets, production records, or complete configuration files:
+
+- Run `hostname` and `bench version` from the actual bench. Confirm the target site, Healthcare version, and whether the app can be tested on a separate hospital staging site.
+- Check the active OmniSync crontab as the OmniSync service account. Confirm its working directory, script revisions, and the account that will own the credential socket.
+- Run `findmnt --mountpoint /mnt/hisshare -no TARGET,FSTYPE` or use the verified mount path. Confirm an isolated staging mount before testing imports.
+- In ERPNext, confirm Allow Guest is off, review the integration user's roles, and inspect the Unique settings on the Patient medical-file field and Inpatient Record case-number field.
+
+Verify the full integration with synthetic files in both engine modes. Include valid and invalid authentication, duplicate and concurrent cases, conflicting patient identifiers, archive behavior, NAS outages, and rollback. Pin the verified revision before deploying the independent app or changing the production integration.

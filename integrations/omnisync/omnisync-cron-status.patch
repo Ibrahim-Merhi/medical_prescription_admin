@@ -1,0 +1,21 @@
+--- a/omnisync_cron.sh
++++ b/omnisync_cron.sh
+@@ -110 +110,4 @@
+-        OUT=$(mktemp 2>/dev/null || echo "/tmp/omnisync_out.$$")
++        if ! OUT=$(mktemp); then
++            say "ERROR: could not create temporary cron output"
++            exit 1
++        fi
+@@ -122 +125,4 @@
+-        if grep -q 'run finished in' "$OUT"; then
++        if [ "$RC" -eq 3 ]; then
++            WHAT="dependency unavailable (NAS, ERPNext or HIS credentials)"
++            record "PYTHON $WHAT (exit 3) - retry next minute, see engine log"
++        elif grep -q 'run finished in' "$OUT"; then
+@@ -131,3 +136,0 @@
+-        elif [ "$RC" -eq 3 ]; then
+-            WHAT="NAS or ERPNext unavailable"
+-            record "PYTHON $WHAT (exit 3) - nothing sent, retry next minute"
+@@ -143 +146 @@
+-        # 3 = HIS share or ERPNext unavailable (bash would fail the same way)
++        # 3 = shared dependency unavailable (bash would fail the same way)
