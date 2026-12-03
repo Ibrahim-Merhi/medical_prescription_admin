@@ -15,7 +15,7 @@ LOG_SOURCES = {
     "integration": ("Integration Request", "creation", "status"),
     "deletion": ("Transaction Deletion Record", "modified", "status"),
 }
-PAGE_SIZE = 25
+PAGE_SIZE = 10
 
 
 def _classify(error):

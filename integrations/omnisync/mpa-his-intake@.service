@@ -1,0 +1,13 @@
+[Unit]
+Description=Queue a reviewed admission for OmniSync
+
+[Service]
+User=rootnini
+ExecStart=/usr/bin/python3 /usr/local/bin/medical-admin-his-intake.py --nas-root /mnt/hisshare --omnisync-directory /home/rootnini/omnisync --account frappe
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+RuntimeMaxSec=15

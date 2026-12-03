@@ -99,7 +99,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         });
         let offset = 0;
-        let pageSize = 25;
+        let pageSize = 10;
         let activeFilters;
         const routes = {
             errors: "error-log", integration: "integration-request", deletion: "transaction-deletion-record",
@@ -431,6 +431,10 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         const submit = element("button", "Validate file", form, "btn btn-primary");
         submit.type = "submit";
         submit.disabled = true;
+        const sync = element("button", "Sync to server and ERPNext", form, "btn btn-default");
+        sync.type = "button";
+        sync.disabled = true;
+        let validated = null;
         const status = element("p", "", panel, "mpa-upload-status");
         status.setAttribute("role", "status");
         status.hidden = true;
@@ -443,7 +447,36 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             status.hidden = !text;
         }
 
+        function resetSync() {
+            validated = null;
+            sync.disabled = true;
+        }
+
+        sync.addEventListener("click", () => {
+            if (!validated) return;
+            frappe.confirm(
+                "Queue this validated admission file for the next OmniSync run?",
+                async () => {
+                    if (!validated || sync.disabled) return;
+                    sync.disabled = submit.disabled = upload.disabled = true;
+                    message("Queuing file for OmniSync…", "working");
+                    try {
+                        await frappe.xcall("medical_prescription_admin.manual_sync.queue_admission", validated);
+                        resetSync();
+                        message("Queued on the server. Check HIS File Processing Report after OmniSync runs.", "success");
+                    } catch {
+                        resetSync();
+                        message("The handoff was not confirmed. Check the intake folder and processing report before retrying.", "error");
+                    } finally {
+                        upload.disabled = false;
+                        submit.disabled = !upload.files.length;
+                    }
+                }
+            );
+        });
+
         upload.addEventListener("change", () => {
+            resetSync();
             const file = upload.files[0];
             filename.textContent = file ? file.name : "Choose a HIS file";
             hint.textContent = file
@@ -459,6 +492,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
+            resetSync();
             output.replaceChildren();
             output.hidden = true;
             const file = upload.files[0];
@@ -475,10 +509,15 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 for (let offset = 0; offset < bytes.length; offset += 8192) {
                     chunks.push(String.fromCharCode(...bytes.slice(offset, offset + 8192)));
                 }
-                const data = await frappe.xcall("medical_prescription_admin.his_preview.preview_txt", {
-                    filename: file.name, content: btoa(chunks.join("")),
-                });
-                message(data.errors.length ? data.errors.join(" ") : "File passed validation.",
+                const request = { filename: file.name, content: btoa(chunks.join("")) };
+                const data = await frappe.xcall("medical_prescription_admin.his_preview.preview_txt", request);
+                if (data.can_queue) {
+                    validated = { ...request, expected_sha256: data.sha256 };
+                    sync.disabled = false;
+                }
+                message(data.errors.length ? data.errors.join(" ") :
+                    data.can_queue ? "File passed validation. Review the details before syncing." :
+                    "File passed validation. Sync is unavailable for this file or site.",
                     data.errors.length ? "error" : "success");
                 output.hidden = false;
                 for (const [label, value] of [

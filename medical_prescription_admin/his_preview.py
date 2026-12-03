@@ -120,4 +120,9 @@ def preview_txt(filename, content):
         frappe.throw(str(error))
     if not preview["errors"]:
         preview["reconciliation"] = _reconcile(preview["medical_file"], preview["case_number"])
+    preview["can_queue"] = bool(
+        frappe.conf.get("mpa_his_intake_socket")
+        and preview["type"] == "Admission"
+        and preview.get("reconciliation") in {"Missing admission", "Missing patient and admission"}
+    )
     return preview

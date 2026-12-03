@@ -88,3 +88,11 @@ The app can search an optional read-only SQLite index maintained by the OmniSync
 Install `his_catalog.py` as a standalone host script and run it as `rootnini` with `--nas-root`, `--log-directory`, and `--output` arguments. Use the existing restricted Medical Admin report directory so the Frappe account can read the resulting index. Set the site config key `mpa_his_catalog_path` to the index's absolute path. Schedule it separately from the every-minute run report, for example every 10 minutes, after checking the initial scan time.
 
 The scanner checks the named NAS folders and local quarantine, plus directories literally named `deleted` and `skipped`. Unknown, missing, or inaccessible directories are identified as unavailable. A missing result does not prove that a file was deleted, nor does a skipped ERPNext attempt imply that a file exists in a skipped folder. The scan does not follow directory or entry symlinks.
+
+### Manual admission intake on staging
+
+**Sync to server and ERPNext** queues a validated admission for the existing OmniSync engine. A queued file still needs to appear in the processing report before an import can be confirmed. Existing cases, active admissions, matching files in the intake or archive, and names in the prior processing registries require review. Patient edits and retries of prior quarantined files require a separate revision-aware recovery flow.
+
+On isolated staging, install `his_intake.py` as `/usr/local/bin/medical-admin-his-intake.py`. Review the account names, mount, and work directory in the two intake systemd units under `integrations/omnisync`. Install and start the socket, then set the staging site's `mpa_his_intake_socket` to `/run/mpa-his-intake.sock`. The host account checks the connecting UID and acquires the same lock as OmniSync. The NAS must support atomic hard-link creation within the incoming folder; an unsupported filesystem fails the handoff. The service never overwrites an existing destination.
+
+Run staging tests using synthetic admissions, including overlapping requests, an existing active admission, a busy lock, and archival. Check the intake service journal for the queued fingerprint and the OmniSync logs for the final outcome. Keep this socket unconfigured on production until the HIS API caller restriction and concurrency behavior have been verified.

@@ -1,0 +1,13 @@
+[Unit]
+Description=Local endpoint for reviewed HIS admission uploads
+
+[Socket]
+ListenStream=/run/mpa-his-intake.sock
+SocketUser=frappe
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
