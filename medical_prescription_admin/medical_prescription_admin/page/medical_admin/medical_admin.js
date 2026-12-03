@@ -276,8 +276,9 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     }
 
     function fileLookup(parent) {
-        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
-        element("h2", "Find a HIS file", panel);
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
+        const summary = element("summary", "", panel);
+        element("h2", "Find a HIS file", summary);
         const form = element("form", "", panel, "mpa-run-controls");
         const label = element("label", "Exact TXT filename or medical file number", form);
         const query = element("input", "", label, "form-control");
@@ -290,12 +291,14 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         status.setAttribute("role", "status");
 
         function details(title, rows, empty) {
-            element("h3", title, results);
+            const group = element("details", "", results, "mpa-file-result");
+            group.open = rows.length > 0;
+            element("summary", title + " (" + rows.length + ")", group);
             if (!rows.length) {
-                element("p", empty, results);
+                element("p", empty, group);
                 return;
             }
-            const list = element("ul", "", results);
+            const list = element("ul", "", group);
             for (const [label, route] of rows) {
                 const item = element("li", "", list);
                 if (route) link(item, label, route);
@@ -303,13 +306,23 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             }
         }
 
+        let requestId = 0;
+        query.addEventListener("input", () => {
+            requestId += 1;
+            submit.disabled = false;
+            results.replaceChildren();
+            status.textContent = "";
+        });
+
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
+            const currentRequest = ++requestId;
             submit.disabled = true;
             results.replaceChildren();
             status.textContent = "Searching…";
             try {
                 const result = await frappe.xcall("medical_prescription_admin.his_search.search", { query: query.value });
+                if (currentRequest !== requestId) return;
                 status.textContent = "";
                 element("p", "Medical file " + result.medical_file +
                     (result.case_number ? " · Case " + result.case_number : ""), results);
@@ -319,9 +332,12 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 ]), result.available ? "No files matched in the index." : "The server file index is unavailable.");
                 if (result.available) {
                     const unscanned = result.folders.filter((folder) => folder.status !== "Scanned");
-                    if (unscanned.length) element("p", "Incomplete coverage: " + unscanned.map(
-                        (folder) => folder.label + " (" + folder.status + ")").join(", "), results);
-                    element("p", "File index captured " + result.collected_at, results);
+                    const coverage = element("details", "", results, "mpa-file-result");
+                    const title = unscanned.length ? "Index coverage · " + unscanned.length + " folders incomplete" : "Index coverage";
+                    element("summary", title, coverage);
+                    if (unscanned.length) element("p", unscanned.map(
+                        (folder) => folder.label + " (" + folder.status + ")").join(", "), coverage);
+                    element("p", "File index captured " + result.collected_at, coverage);
                     if (result.limited) element("p", "Showing up to 50 matches. Use an exact filename to narrow the results.", results);
                 }
                 details("Patient records", result.patients.map((row) => [
@@ -335,13 +351,14 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                     row.filename + " · " + row.result,
                 ]), "No matching attempts in the recent import snapshot.");
             } catch {
-                status.textContent = "File lookup failed. Check the filename or medical file number.";
+                if (currentRequest === requestId) status.textContent = "File lookup failed. Check the filename or medical file number.";
             } finally {
-                submit.disabled = false;
+                if (currentRequest === requestId) submit.disabled = false;
             }
         });
 
         return (filename) => {
+            panel.open = true;
             query.value = filename;
             panel.scrollIntoView({ block: "nearest" });
             form.requestSubmit();

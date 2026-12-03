@@ -173,3 +173,16 @@
     color: var(--mpa-muted);
 }
 .mpa-desk .mpa-report-paging[hidden] { display: none; }
+
+.mpa-desk .mpa-file-lookup summary { cursor: pointer; }
+.mpa-desk .mpa-file-lookup > summary h2 {
+    display: inline;
+    margin: 0;
+}
+.mpa-desk .mpa-file-lookup .mpa-file-result {
+    border-top: 1px solid var(--mpa-line);
+    padding: .6rem 0;
+}
+.mpa-desk .mpa-file-result > summary { font-weight: 600; }
+.mpa-desk .mpa-file-result > p,
+.mpa-desk .mpa-file-result > ul { margin: .4rem 0 0 1.15rem; }
