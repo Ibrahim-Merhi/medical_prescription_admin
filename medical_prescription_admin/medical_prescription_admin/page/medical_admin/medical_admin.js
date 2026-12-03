@@ -27,6 +27,9 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     function records(title, rows, timestamp, route, parent) {
         const panel = element("section", "", parent, "mpa-panel");
         element("h2", title, panel);
+        if (route === "transaction-deletion-record") {
+            element("p", "ERPNext records for bulk transaction deletion jobs. Use this list to check job status when investigating blocked writes.", panel);
+        }
         if (!rows?.length) {
             element("p", rows === null ? "Unavailable on this site." : "No records found.", panel);
             return;
@@ -162,21 +165,71 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             return;
         }
 
-        const table = element("table", "", panel);
+        const controls = element("div", "", panel, "mpa-run-controls");
+        const label = element("label", "Log source", controls);
+        const source = element("select", "", label, "form-control");
+        element("option", "All sources", source).value = "";
+        const sources = [...new Set(report.events.map((event) => event.source))];
+        for (const name of sources) element("option", name, source).value = name;
+        const read = element("button", "Read log", controls, "btn btn-default btn-sm");
+        read.type = "button";
+        const reader = element("pre", "", panel, "mpa-log-reader");
+        reader.hidden = true;
+        reader.tabIndex = 0;
+        reader.setAttribute("aria-label", "OmniSync log entries");
+        const tablePanel = element("div", "", panel);
+
+        function entryText(event) {
+            const parts = [event.time, "[" + event.source + "]"];
+            if (event.engine) parts.push(event.engine);
+            parts.push(event.result);
+            if (event.exit_code !== null) parts.push("exit " + event.exit_code);
+            if (event.duration !== null) parts.push("duration " + event.duration + "s");
+            for (const [label, value] of [
+                ["checks", event.checks], ["sent", event.sent],
+                ["errors", event.errors], ["retry", event.retry],
+            ]) {
+                if (value !== null) parts.push(label + " " + value);
+            }
+            return parts.join(" · ");
+        }
+
+        function showMode() {
+            const logMode = !reader.hidden;
+            tablePanel.hidden = logMode;
+            read.textContent = logMode ? "Show run table" : "Read log";
+            read.setAttribute("aria-pressed", String(logMode));
+        }
+
+        read.addEventListener("click", () => {
+            reader.hidden = !reader.hidden;
+            showMode();
+            if (!reader.hidden) reader.focus();
+        });
+
+        const table = element("table", "", tablePanel);
         const header = element("tr", "", element("thead", "", table));
         for (const label of ["Server time", "Log", "Engine", "Result", "Exit", "Duration", "Checks / sent / errors / retry"]) {
             element("th", label, header);
         }
         const body = element("tbody", "", table);
-        for (const event of report.events) {
-            const row = element("tr", "", body);
-            const counts = [event.checks, event.sent, event.errors, event.retry];
-            for (const value of [
-                event.time, event.source, event.engine, event.result, event.exit_code,
-                event.duration === null ? null : event.duration + " s",
-                counts.every((value) => value === null) ? null : counts.map((value) => value ?? "—").join(" / "),
-            ]) element("td", String(value ?? "—"), row);
+        function updateSource() {
+            const visible = report.events.filter((event) => !source.value || event.source === source.value);
+            reader.textContent = visible.map(entryText).join("\n");
+            body.replaceChildren();
+            for (const event of visible) {
+                const row = element("tr", "", body);
+                const counts = [event.checks, event.sent, event.errors, event.retry];
+                for (const value of [
+                    event.time, event.source, event.engine, event.result, event.exit_code,
+                    event.duration === null ? null : event.duration + " s",
+                    counts.every((value) => value === null) ? null : counts.map((value) => value ?? "—").join(" / "),
+                ]) element("td", String(value ?? "—"), row);
+            }
         }
+        source.addEventListener("change", updateSource);
+        showMode();
+        updateSource();
     }
 
     function uploadPreview(parent) {
@@ -269,7 +322,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             }
             const operations = element("div", "", content, "mpa-operations");
             records("Recent errors", data.errors, "creation", "error-log", operations);
-            records("Transaction deletion", data.deletion_records, "modified", "transaction-deletion-record", operations);
+            records("Transaction Deletion Records", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
             serverRuns(content, data.omnisync);
             logExplorer(content);

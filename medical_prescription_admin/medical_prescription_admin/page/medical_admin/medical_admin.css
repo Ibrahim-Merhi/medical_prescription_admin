@@ -56,3 +56,24 @@
 .mpa-desk .mpa-log-filters label span { display: block; margin-bottom: .25rem; }
 .mpa-desk .mpa-log-filters button { justify-self: start; }
 .mpa-desk .mpa-log-paging { display: flex; gap: .5rem; margin-top: .75rem; }
+
+.mpa-desk .mpa-run-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+    margin: .75rem 0;
+}
+.mpa-desk .mpa-run-controls label { margin: 0; }
+.mpa-desk .mpa-log-reader {
+    max-height: 28rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: .85rem;
+    background: var(--fg-hover-color, #f3f6f8);
+    color: var(--mpa-accent);
+    border: 1px solid var(--mpa-line);
+    border-radius: .45rem;
+    font-size: .82rem;
+}
