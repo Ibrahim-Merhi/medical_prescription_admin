@@ -19,3 +19,9 @@ Sign in as the built-in Administrator and open Medical Administration Control Ce
 This version is a development foundation. The hospital staging environment and the OmniSync and HIS implementations are required to establish their real file, API, locking, revision, archive, and recovery contracts. Provide a sanitized copy of the active Python engine, Bash fallback, cron wrapper, registry formats, HIS Server Script, and mappings. Use synthetic patient records and a staging NAS or equivalent isolated share for integration acceptance. Avoid checking in credentials, real HIS files, hospital backups, or unredacted logs.
 
 Use a separate least-privilege machine identity for future telemetry. Implement any approved recovery against the verified OmniSync lock and supported entry point. Test duplicates, conflicting revisions and admissions, retries, and archival failures before enabling a clinical write. Release and install an approved Git tag only after staging validation.
+
+## HIS API credentials
+
+As the built-in Administrator, open **Manage HIS integration credentials** from the control center. Both fields use Frappe Password storage. Keep the site encryption key in the site's protected backup process, separate from routine diagnostic exports.
+
+These fields prepare for the verified HIS integration. The current app does not use or transmit their values. Wire credential consumption after confirming where the existing script executes and how its service identity is provisioned.
