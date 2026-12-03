@@ -233,32 +233,63 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     }
 
     function uploadPreview(parent) {
-        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel mpa-upload");
         element("h2", "HIS TXT validation", panel);
-        element("p", "Preview an admission or patient edit and check its identifiers against ERPNext.", panel);
-        const form = element("form", "", panel, "mpa-log-filters");
-        const label = element("label", "", form);
-        element("span", "HIS file", label);
-        const upload = element("input", "", label, "form-control");
+        element("p", "Check admission and patient edit files against ERPNext before importing.", panel);
+        const form = element("form", "", panel, "mpa-upload-form");
+        const picker = element("label", "", form, "mpa-file-picker");
+        const upload = element("input", "", picker, "mpa-file-input");
         upload.type = "file";
         upload.accept = ".txt,text/plain";
-        upload.required = true;
-        const submit = element("button", "Validate TXT", form, "btn btn-primary btn-sm");
+        upload.setAttribute("aria-label", "Choose HIS TXT file");
+        const format = element("span", "TXT", picker, "mpa-file-format");
+        format.setAttribute("aria-hidden", "true");
+        const fileInfo = element("span", "", picker, "mpa-file-info");
+        const filename = element("strong", "Choose a HIS file", fileInfo);
+        const hint = element("span", "Admission (A_) or patient edit (E_) · Max 256 KB", fileInfo);
+        const browse = element("span", "Browse", picker, "mpa-file-browse");
+        browse.setAttribute("aria-hidden", "true");
+        const submit = element("button", "Validate file", form, "btn btn-primary");
         submit.type = "submit";
-        const status = element("p", "", panel);
+        submit.disabled = true;
+        const status = element("p", "", panel, "mpa-upload-status");
         status.setAttribute("role", "status");
-        const output = element("dl", "", panel, "mpa-health");
+        status.hidden = true;
+        const output = element("dl", "", panel, "mpa-upload-results");
+        output.hidden = true;
+
+        function message(text, state) {
+            status.textContent = text;
+            status.dataset.state = state;
+            status.hidden = !text;
+        }
+
+        upload.addEventListener("change", () => {
+            const file = upload.files[0];
+            filename.textContent = file ? file.name : "Choose a HIS file";
+            hint.textContent = file
+                ? (file.size / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }) + " KB"
+                : "Admission (A_) or patient edit (E_) · Max 256 KB";
+            browse.textContent = file ? "Change file" : "Browse";
+            picker.classList.toggle("mpa-file-selected", Boolean(file));
+            submit.disabled = !file;
+            output.replaceChildren();
+            output.hidden = true;
+            message("", "");
+        });
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
             output.replaceChildren();
+            output.hidden = true;
             const file = upload.files[0];
             if (!file || file.size > 256 * 1024) {
-                status.textContent = "Choose a TXT file of up to 256 KB.";
+                message("Choose a TXT file of up to 256 KB.", "error");
                 return;
             }
             submit.disabled = true;
-            status.textContent = "Validating file…";
+            upload.disabled = true;
+            message("Validating file…", "working");
             try {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 const chunks = [];
@@ -268,21 +299,24 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 const data = await frappe.xcall("medical_prescription_admin.his_preview.preview_txt", {
                     filename: file.name, content: btoa(chunks.join("")),
                 });
-                status.textContent = data.errors.length ? data.errors.join(" ") : "File passed validation.";
+                message(data.errors.length ? data.errors.join(" ") : "File passed validation.",
+                    data.errors.length ? "error" : "success");
+                output.hidden = false;
                 for (const [label, value] of [
                     ["File type", data.type], ["Medical file", data.medical_file],
                     ["Case number", data.case_number], ["Records", data.rows],
                     ["Blank rows ignored", data.blank_lines], ["ERPNext match", data.reconciliation || "Review required"],
                     ["Service and floor", data.services.map(([service, floor]) => service + " / " + floor).join(", ") || "—"],
                 ]) {
-                    const item = element("div", "", output, "mpa-panel");
+                    const item = element("div", "", output, "mpa-upload-result");
                     element("dt", label, item);
                     element("dd", String(value), item);
                 }
             } catch {
-                status.textContent = "The file could not be validated. Check the message above.";
+                message("The file could not be validated. Check the error details and try again.", "error");
             } finally {
-                submit.disabled = false;
+                upload.disabled = false;
+                submit.disabled = !upload.files.length;
             }
         });
     }

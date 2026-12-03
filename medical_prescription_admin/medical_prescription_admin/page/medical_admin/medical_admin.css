@@ -77,3 +77,89 @@
     border-radius: .45rem;
     font-size: .82rem;
 }
+
+.mpa-desk .mpa-upload { padding: clamp(1rem, 2vw, 1.5rem); }
+.mpa-desk .mpa-upload h2 { margin-bottom: .35rem; }
+.mpa-desk .mpa-upload-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+    margin-top: 1rem;
+}
+
+.mpa-desk .mpa-file-picker {
+    position: relative;
+    display: flex;
+    flex: 1 1 24rem;
+    align-items: center;
+    gap: .8rem;
+    min-width: 0;
+    margin: 0;
+    padding: .8rem;
+    border: 1px dashed var(--mpa-line);
+    border-radius: .65rem;
+    background: var(--fg-hover-color, #f3f6f8);
+    cursor: pointer;
+}
+
+.mpa-desk .mpa-file-picker:hover,
+.mpa-desk .mpa-file-selected { border-color: var(--mpa-muted); }
+.mpa-desk .mpa-file-picker:focus-within { outline: 2px solid var(--mpa-accent); outline-offset: 3px; }
+.mpa-desk .mpa-file-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: inherit;
+}
+
+.mpa-desk .mpa-file-format {
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.45rem;
+    height: 2.45rem;
+    border: 1px solid var(--mpa-line);
+    border-radius: .5rem;
+    background: var(--mpa-card);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+
+.mpa-desk .mpa-file-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mpa-desk .mpa-file-info strong,
+.mpa-desk .mpa-file-info span { display: block; }
+.mpa-desk .mpa-file-info span { color: var(--mpa-muted); font-size: .82rem; margin-top: .15rem; }
+.mpa-desk .mpa-file-browse {
+    flex-shrink: 0;
+    padding: .3rem .6rem;
+    border: 1px solid var(--mpa-line);
+    border-radius: .4rem;
+    background: var(--mpa-card);
+    font-size: .82rem;
+}
+.mpa-desk .mpa-upload-form > button { min-height: 2.45rem; }
+.mpa-desk .mpa-upload-status {
+    margin-top: .85rem;
+    padding: .6rem .75rem;
+    border: 1px solid var(--mpa-line);
+    border-radius: .45rem;
+    color: var(--mpa-accent);
+}
+.mpa-desk .mpa-upload-status[data-state="success"] { color: var(--text-success, var(--mpa-accent)); }
+.mpa-desk .mpa-upload-status[data-state="error"] { color: var(--text-danger, var(--mpa-accent)); }
+.mpa-desk .mpa-upload-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .65rem;
+    margin: .85rem 0 0;
+}
+.mpa-desk .mpa-upload-results[hidden] { display: none; }
+.mpa-desk .mpa-upload-result { border-top: 1px solid var(--mpa-line); padding-top: .5rem; }
+.mpa-desk .mpa-upload-result dd { font-size: .95rem; overflow-wrap: anywhere; }
+
+@media (max-width: 36rem) {
+    .mpa-desk .mpa-upload-form > button { width: 100%; }
+}
