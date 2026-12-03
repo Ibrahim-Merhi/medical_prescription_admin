@@ -1,0 +1,9 @@
+{
+ "doctype": "Page",
+ "module": "Medical Prescription Admin",
+ "name": "medical-admin",
+ "page_name": "medical-admin",
+ "roles": [{"role": "Administrator"}],
+ "standard": "Yes",
+ "title": "Medical Admin"
+}

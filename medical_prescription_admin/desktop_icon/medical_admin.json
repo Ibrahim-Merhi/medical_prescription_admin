@@ -4,11 +4,11 @@
  "hidden": 0,
  "icon_type": "App",
  "idx": 100,
- "label": "Medical Prescription Administration",
- "link": "/medical-administration",
+ "label": "Medical Admin",
+ "link": "/desk/medical-admin",
  "link_type": "External",
  "logo_url": "/assets/medical_prescription_admin/control-center.svg",
- "name": "Medical Prescription Administration",
+ "name": "Medical Admin",
  "roles": [],
  "standard": 1
 }
