@@ -35,6 +35,7 @@ def build_catalog(nas, local, output):
                 CREATE TABLE file (name TEXT, medical_file TEXT, location TEXT, size INTEGER, modified INTEGER);
                 CREATE INDEX by_name ON file(name);
                 CREATE INDEX by_medical_file ON file(medical_file);
+                CREATE INDEX by_location_time ON file(location, modified DESC, name);
                 CREATE TABLE folder (label TEXT, status TEXT);
                 CREATE TABLE metadata (collected_at TEXT);
             """)
@@ -105,6 +106,26 @@ def latest_file_times(path, filenames):
             f"SELECT name, MAX(modified) FROM file WHERE name IN ({placeholders}) GROUP BY name",
             filenames,
         ))
+
+
+
+def reconciliation_page(path, folder, offset, page_size):
+    uri = "file:" + quote(str(Path(path).absolute())) + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(
+            "SELECT name, location FROM file WHERE location = ? ORDER BY modified DESC, name LIMIT ? OFFSET ?",
+            (folder, page_size + 1, offset),
+        ).fetchall()
+        collected = db.execute("SELECT collected_at FROM metadata").fetchone()[0]
+        scan = db.execute("SELECT status FROM folder WHERE label = ?", (folder,)).fetchone()
+    return {
+        "available": True,
+        "rows": [dict(row) for row in rows[:page_size]],
+        "has_more": len(rows) > page_size,
+        "collected_at": collected,
+        "folder_status": scan["status"] if scan else "Unavailable",
+    }
 
 
 def main():

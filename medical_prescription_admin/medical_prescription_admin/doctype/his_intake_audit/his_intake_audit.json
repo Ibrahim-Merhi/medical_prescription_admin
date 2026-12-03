@@ -1,0 +1,13 @@
+{
+ "doctype": "DocType",
+ "name": "HIS Intake Audit",
+ "module": "Medical Prescription Admin",
+ "autoname": "hash",
+ "field_order": ["filename", "fingerprint", "state"],
+ "fields": [
+  {"fieldname": "filename", "fieldtype": "Data", "label": "HIS File", "reqd": 1, "read_only": 1},
+  {"fieldname": "fingerprint", "fieldtype": "Data", "label": "SHA-256", "reqd": 1, "read_only": 1},
+  {"fieldname": "state", "fieldtype": "Select", "label": "Handoff State", "options": "Requested\nQueued\nDeclined\nUnconfirmed", "reqd": 1, "read_only": 1}
+ ],
+ "permissions": [{"role": "Administrator", "read": 1}]
+}

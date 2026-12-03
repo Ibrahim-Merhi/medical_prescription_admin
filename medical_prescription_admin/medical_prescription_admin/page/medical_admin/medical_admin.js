@@ -411,6 +411,132 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         selectSource();
     }
 
+    function reconciliation(parent, openFile) {
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
+        element("h2", "NAS reconciliation", element("summary", "", panel));
+        element("p", "Compare an indexed folder with current ERPNext patient and admission identifiers.", panel);
+        const form = element("form", "", panel, "mpa-run-controls");
+        const label = element("label", "Indexed folder", form);
+        const folder = element("select", "", label, "form-control");
+        for (const value of [
+            "Done", "Edit done", "Quarantine", "Active admission", "Active patient edit",
+            "Deleted folder", "Skipped folder", "Local deleted folder", "Local skipped folder",
+        ]) element("option", value, folder).value = value;
+        const scan = element("button", "Compare records", form, "btn btn-primary btn-sm");
+        scan.type = "submit";
+        const status = element("p", "", panel, "mpa-status");
+        status.setAttribute("role", "status");
+        const results = element("div", "", panel);
+        const paging = element("div", "", panel, "mpa-log-paging");
+        const previous = element("button", "Previous", paging, "btn btn-default btn-sm");
+        const next = element("button", "Next", paging, "btn btn-default btn-sm");
+        previous.type = next.type = "button";
+        previous.disabled = next.disabled = true;
+        let offset = 0;
+        let selected = folder.value;
+
+        async function compare(target) {
+            scan.disabled = folder.disabled = previous.disabled = next.disabled = true;
+            results.replaceChildren();
+            status.textContent = "Comparing records…";
+            try {
+                const report = await frappe.xcall("medical_prescription_admin.reconciliation.reconcile_page",
+                    { folder: selected, offset: target }, "GET");
+                offset = target;
+                if (!report.available) {
+                    status.textContent = report.reason;
+                    return;
+                }
+                const coverage = report.folder_status + " · Index captured " + report.collected_at;
+                if (!report.rows.length) {
+                    status.textContent = "No indexed files returned. " + coverage;
+                    return;
+                }
+                const table = element("table", "", results);
+                const heading = element("tr", "", element("thead", "", table));
+                for (const column of ["HIS file", "Indexed folder", "ERPNext comparison"]) element("th", column, heading);
+                const body = element("tbody", "", table);
+                for (const row of report.rows) {
+                    const tr = element("tr", "", body);
+                    const file = element("button", row.name, element("td", "", tr), "btn btn-link btn-sm");
+                    file.type = "button";
+                    file.addEventListener("click", () => openFile(row.name));
+                    element("td", row.location, tr);
+                    element("td", row.reconciliation, tr);
+                }
+                status.textContent = "Showing " + (offset + 1) + "–" + (offset + report.rows.length) + " · " + coverage;
+                next.disabled = !report.has_more;
+            } catch {
+                status.textContent = "The reconciliation report could not be loaded.";
+            } finally {
+                scan.disabled = folder.disabled = false;
+                previous.disabled = offset === 0;
+            }
+        }
+
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            selected = folder.value;
+            compare(0);
+        });
+        previous.addEventListener("click", () => compare(Math.max(0, offset - 10)));
+        next.addEventListener("click", () => compare(offset + 10));
+        folder.addEventListener("change", () => {
+            previous.disabled = next.disabled = true;
+            results.replaceChildren();
+            status.textContent = "";
+        });
+    }
+
+    function securityCenter(parent, checks) {
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "Security Center", panel);
+        const table = element("table", "", panel);
+        const heading = element("tr", "", element("thead", "", table));
+        for (const column of ["Check", "Status", "Finding"]) element("th", column, heading);
+        const body = element("tbody", "", table);
+        for (const check of checks) {
+            const row = element("tr", "", body);
+            element("td", check.check, row);
+            element("td", check.status, row);
+            element("td", check.detail, row);
+        }
+    }
+
+    function intakeAudit(parent, rows) {
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
+        element("h2", "Manual intake audit", element("summary", "", panel));
+        if (!rows?.length) {
+            element("p", rows === null ? "The audit schema is unavailable." : "No manual handoff attempts recorded.", panel);
+            return;
+        }
+        const table = element("table", "", panel);
+        const heading = element("tr", "", element("thead", "", table));
+        for (const column of ["HIS file", "Handoff state", "Requested at"]) element("th", column, heading);
+        const body = element("tbody", "", table);
+        for (const event of rows) {
+            const row = element("tr", "", body);
+            link(element("td", "", row), event.filename, "/desk/his-intake-audit/" + encodeURIComponent(event.name));
+            element("td", event.state, row);
+            element("td", event.creation, row);
+        }
+    }
+
+    function operationalAlerts(parent, data) {
+        const notices = [];
+        if (data.omnisync.available && data.omnisync.stale) notices.push("The OmniSync log snapshot is stale.");
+        if (data.host_health.disk_percent >= 90) notices.push("Site disk usage is at least 90%.");
+        if (data.host_health.memory_percent >= 90) notices.push("Web host memory usage is at least 90%.");
+        for (const check of data.security_checks) {
+            if (check.status === "Attention") notices.push(check.detail);
+        }
+        if (!notices.length) return;
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        element("h2", "Operational alerts", panel);
+        const list = element("ul", "", panel);
+        for (const notice of notices) element("li", notice, list);
+    }
+
     function uploadPreview(parent) {
         const panel = element("section", "", parent, "mpa-panel mpa-log-panel mpa-upload");
         element("h2", "HIS TXT validation", panel);
@@ -546,6 +672,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             const data = await frappe.xcall("medical_prescription_admin.overview.load_overview", {}, "GET");
             context.textContent = data.site + " · " + data.checked_at + " (" + data.timezone + ")";
             content.replaceChildren();
+            operationalAlerts(content, data);
             const health = element("section", "", content);
             element("h2", "Site health", health);
             const grid = element("dl", "", health, "mpa-health");
@@ -579,13 +706,16 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             serverRuns(content, data.omnisync);
             const openFile = fileLookup(content);
             importReport(content, data.omnisync, openFile);
+            reconciliation(content, openFile);
             logExplorer(content);
             uploadPreview(content);
+            securityCenter(content, data.security_checks);
+            intakeAudit(content, data.intake_audit);
 
             const integration = element("section", "", content, "mpa-panel");
             element("h2", "HIS integration", integration);
             link(integration, "Manage API credentials", "/desk/his-integration-credentials");
-            element("p", "OmniSync and NAS telemetry require the hospital integration rollout.", integration);
+
             status.textContent = "";
         } catch {
             status.textContent = "Site checks could not be refreshed. Try again.";

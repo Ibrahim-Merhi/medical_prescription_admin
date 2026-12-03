@@ -5,6 +5,7 @@ from frappe.utils import get_system_timezone, now_datetime
 
 from medical_prescription_admin.authorization import require_administrator
 from medical_prescription_admin.operations import host_health
+from medical_prescription_admin.security_overview import security_checks
 from medical_prescription_admin.omnisync_report import read_report
 from medical_prescription_admin.his_catalog import latest_file_times
 
@@ -38,6 +39,11 @@ def load_overview():
     return {
         "site": frappe.local.site,
         "host_health": host_health(),
+        "security_checks": security_checks(),
+        "intake_audit": frappe.get_list(
+            "HIS Intake Audit", fields=["name", "filename", "state", "creation"],
+            order_by="creation desc", limit_page_length=10,
+        ) if frappe.db.exists("DocType", "HIS Intake Audit") else None,
         "omnisync": _omnisync(),
         "checked_at": now_datetime().strftime("%Y-%m-%d %H:%M:%S"),
         "timezone": get_system_timezone(),

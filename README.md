@@ -96,3 +96,11 @@ The scanner checks the named NAS folders and local quarantine, plus directories 
 On isolated staging, install `his_intake.py` as `/usr/local/bin/medical-admin-his-intake.py`. Review the account names, mount, and work directory in the two intake systemd units under `integrations/omnisync`. Install and start the socket, then set the staging site's `mpa_his_intake_socket` to `/run/mpa-his-intake.sock`. The host account checks the connecting UID and acquires the same lock as OmniSync. The NAS must support atomic hard-link creation within the incoming folder; an unsupported filesystem fails the handoff. The service never overwrites an existing destination.
 
 Run staging tests using synthetic admissions, including overlapping requests, an existing active admission, a busy lock, and archival. Check the intake service journal for the queued fingerprint and the OmniSync logs for the final outcome. Keep this socket unconfigured on production until the HIS API caller restriction and concurrency behavior have been verified.
+
+### Reconciliation and operational checks
+
+Open **NAS reconciliation** to compare a page of filenames in an indexed folder with current ERPNext identifiers. The report checks for missing or duplicate records, conflicting patient identities, cancelled admissions, and quarantine entries with a matching admission. It shows the index timestamp and folder scan coverage. Results are read-only and do not compare original TXT field values or establish that a revision should be replayed.
+
+**Security Center** reports the enabled HIS API Server Script's Guest setting, site Developer Mode, and whether a manual intake socket is configured. **Operational alerts** highlights stale OmniSync snapshots, high web-host utilization, and configuration findings requiring attention. These are dashboard checks, not a penetration assessment or a scheduled notification service.
+
+**Manual intake audit** records the filename, SHA-256 digest, submitting account, time, and handoff state. A request is recorded before the socket handoff. A timeout is marked unconfirmed and should be resolved against the service journal and intake location before retrying. The audit excludes TXT contents and credentials. It covers the manual admission handoff, rather than all hospital administrative actions.
