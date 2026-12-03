@@ -1,10 +1,11 @@
 import csv
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from medical_prescription_admin.omnisync_report import collect, read_report
+from medical_prescription_admin.omnisync_report import collect, history_page, read_report, retain_history
 
 
 class OmniSyncReportTests(unittest.TestCase):
@@ -60,3 +61,15 @@ class OmniSyncReportTests(unittest.TestCase):
             self.assertEqual(result["upload_edit_log.csv"][0]["filename"], filename)
             self.assertEqual(result["upload_edit_log.csv"][0]["processed_at"], "2026-12-03T02:00:00+00:00")
             self.assertNotIn("processed_at", result["upload_edit_log.csv"][1])
+
+    def test_retained_history_deduplicates_and_expires_old_rows(self):
+        with tempfile.TemporaryDirectory() as working:
+            history = Path(working) / "history.sqlite"
+            now = datetime.now(timezone.utc)
+            fresh = {"time": now.strftime("%Y-%m-%d %H:%M:%S"), "source": "cron.log", "result": "Run completed"}
+            old = dict(fresh, time=(now - timedelta(days=31)).strftime("%Y-%m-%d %H:%M:%S"))
+            retain_history(history, [fresh, old], 30)
+            retain_history(history, [fresh], 30)
+            rows, has_more = history_page(history, "cron.log", 0, 10)
+            self.assertEqual(rows, [fresh])
+            self.assertFalse(has_more)

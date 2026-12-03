@@ -1,7 +1,7 @@
 import sqlite3
 
 import frappe
-from frappe.utils import get_system_timezone, now_datetime
+from frappe.utils import cint, get_system_timezone, now_datetime
 
 from medical_prescription_admin.authorization import require_administrator
 from medical_prescription_admin.operations import host_health
@@ -38,6 +38,8 @@ def load_overview():
     deletion_available = frappe.db.exists("DocType", "Transaction Deletion Record")
     return {
         "site": frappe.local.site,
+        "archive_retry_enabled": bool(frappe.conf.get("mpa_his_intake_socket") and cint(frappe.conf.get("mpa_enable_archive_retry"))),
+        "quarantine_retry_enabled": bool(frappe.conf.get("mpa_his_intake_socket") and cint(frappe.conf.get("mpa_enable_quarantine_retry"))),
         "host_health": host_health(),
         "security_checks": security_checks(),
         "intake_audit": frappe.get_list(

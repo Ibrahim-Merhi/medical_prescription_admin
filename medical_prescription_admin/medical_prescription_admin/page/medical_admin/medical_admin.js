@@ -193,7 +193,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     }
 
     function serverRuns(parent, report) {
-        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel mpa-server-runs");
         element("h2", "OmniSync server and cron activity", panel);
         if (!report.available) {
             element("p", report.reason, panel);
@@ -412,7 +412,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     }
 
     function reconciliation(parent, openFile) {
-        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup mpa-reconcile");
         element("h2", "NAS reconciliation", element("summary", "", panel));
         element("p", "Compare an indexed folder with current ERPNext patient and admission identifiers.", panel);
         const form = element("form", "", panel, "mpa-run-controls");
@@ -489,7 +489,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
     }
 
     function securityCenter(parent, checks) {
-        const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
+        const panel = element("section", "", parent, "mpa-panel mpa-log-panel mpa-security");
         element("h2", "Security Center", panel);
         const table = element("table", "", panel);
         const heading = element("tr", "", element("thead", "", table));
@@ -520,6 +520,223 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             element("td", event.state, row);
             element("td", event.creation, row);
         }
+    }
+
+    function dashboardSummary(parent, data) {
+        const area = element("div", "", parent, "mpa-overview-grid");
+        const health = element("section", "", area, "mpa-panel mpa-overview-card");
+        element("h2", "Web host health", health);
+        for (const [label, value, percent] of [
+            ["Memory used", data.host_health.memory_percent, true],
+            ["Site disk used", data.host_health.disk_percent, true],
+            ["1-minute system load", data.host_health.load_1m, false],
+        ]) {
+            const row = element("div", "", health, "mpa-metric-row");
+            element("span", label, row);
+            element("strong", value == null ? "Unavailable" : value + (percent ? "%" : ""), row);
+            if (percent && value != null) {
+                const bar = element("progress", "", row);
+                bar.max = 100;
+                bar.value = value;
+                bar.setAttribute("aria-label", label);
+            }
+        }
+
+        const recent = element("section", "", area, "mpa-panel mpa-overview-card");
+        element("h2", "Recent OmniSync events", recent);
+        const events = data.omnisync.events?.slice(0, 4) || [];
+        if (events.length) {
+            for (const event of events) {
+                const row = element("div", "", recent, "mpa-recent-row");
+                element("strong", event.result, row);
+                element("span", event.time, row);
+            }
+        } else element("p", data.omnisync.reason || "No recognized events in the snapshot.", recent);
+
+        const shortcuts = element("section", "", area, "mpa-panel mpa-overview-card");
+        element("h2", "Quick actions", shortcuts);
+        const grid = element("div", "", shortcuts, "mpa-shortcuts");
+        for (const [label, selector] of [
+            ["Validate HIS TXT", ".mpa-upload"], ["Find a file", ".mpa-file-lookup"],
+            ["Reconcile NAS", ".mpa-reconcile"], ["Server logs", ".mpa-server-runs"],
+            ["Recovery", ".mpa-recovery"], ["Security checks", ".mpa-security"],
+        ]) {
+            const button = element("button", label, grid, "btn btn-default");
+            button.type = "button";
+            button.addEventListener("click", () => {
+                const target = parent.querySelector(selector);
+                if (target?.tagName === "DETAILS") target.open = true;
+                target?.scrollIntoView({ block: "start" });
+            });
+        }
+    }
+
+    function serverHistory(parent) {
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup mpa-history");
+        element("h2", "Retained server log history", element("summary", "", panel));
+        const controls = element("div", "", panel, "mpa-run-controls");
+        const label = element("label", "Log source", controls);
+        const source = element("select", "", label, "form-control");
+        element("option", "All sources", source).value = "";
+        for (const name of ["cron.log", "run.log", "runs.log", "last_run.txt"]) {
+            element("option", name, source).value = name;
+        }
+        const status = element("p", "", panel, "mpa-status");
+        status.setAttribute("role", "status");
+        const content = element("div", "", panel);
+        const paging = element("div", "", panel, "mpa-log-paging");
+        const previous = element("button", "Previous", paging, "btn btn-default btn-sm");
+        const next = element("button", "Next", paging, "btn btn-default btn-sm");
+        previous.type = next.type = "button";
+        previous.disabled = next.disabled = true;
+        let offset = 0;
+        async function loadHistory(target) {
+            previous.disabled = next.disabled = source.disabled = true;
+            status.textContent = "Loading history…";
+            content.replaceChildren();
+            try {
+                const report = await frappe.xcall("medical_prescription_admin.server_history.events",
+                    { source: source.value, offset: target }, "GET");
+                offset = target;
+                if (!report.available || !report.rows.length) {
+                    status.textContent = report.reason || "No matching retained events.";
+                    return;
+                }
+                const log = element("pre", "", content, "mpa-log-reader");
+                log.tabIndex = 0;
+                log.textContent = report.rows.map((row) => row.time + " · " + row.source + " · " + row.result).join("\n");
+                status.textContent = "Showing " + (offset + 1) + "–" + (offset + report.rows.length);
+                next.disabled = !report.has_more;
+            } catch {
+                status.textContent = "The retained history could not be loaded.";
+            } finally {
+                source.disabled = false;
+                previous.disabled = offset === 0;
+            }
+        }
+        panel.addEventListener("toggle", () => { if (panel.open) loadHistory(0); });
+        source.addEventListener("change", () => loadHistory(0));
+        previous.addEventListener("click", () => loadHistory(Math.max(0, offset - 10)));
+        next.addEventListener("click", () => loadHistory(offset + 10));
+    }
+
+    function archiveRecovery(parent, enabled) {
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup mpa-recovery");
+        element("h2", "Archive-only recovery", element("summary", "", panel));
+        if (!enabled) {
+            element("p", "Archive recovery requires a configured and verified staging intake service.", panel);
+            return;
+        }
+        element("p", "Recover an archive copy for a patient edit whose exact checksum is already marked successful.", panel);
+        const form = element("form", "", panel, "mpa-run-controls");
+        const label = element("label", "Exact patient-edit TXT filename", form);
+        const filename = element("input", "", label, "form-control");
+        filename.required = true;
+        const preview = element("button", "Verify archive recovery", form, "btn btn-default");
+        preview.type = "submit";
+        const apply = element("button", "Archive verified copy", form, "btn btn-primary");
+        apply.type = "button";
+        apply.disabled = true;
+        const status = element("p", "", panel, "mpa-status");
+        status.setAttribute("role", "status");
+        let verified;
+        filename.addEventListener("input", () => {
+            verified = null;
+            apply.disabled = true;
+            status.textContent = "";
+        });
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            verified = null;
+            preview.disabled = filename.disabled = apply.disabled = true;
+            status.textContent = "Checking ERPNext and OmniSync evidence…";
+            try {
+                const name = filename.value.trim();
+                const data = await frappe.xcall("medical_prescription_admin.recovery.preview_archive", { filename: name });
+                verified = { filename: name, expected_sha256: data.sha256 };
+                apply.disabled = false;
+                status.textContent = "The incoming file matches the recorded successful revision. The source copy will be retained.";
+            } catch {
+                status.textContent = "The host could not verify this archive recovery. Review the error details.";
+            } finally {
+                preview.disabled = filename.disabled = false;
+            }
+        });
+        apply.addEventListener("click", () => {
+            if (!verified) return;
+            frappe.confirm("Create the missing archive copy for this verified revision?", async () => {
+                if (!verified || apply.disabled) return;
+                preview.disabled = filename.disabled = apply.disabled = true;
+                try {
+                    await frappe.xcall("medical_prescription_admin.recovery.retry_archive", verified);
+                    status.textContent = "Archive copy created. The incoming file was retained and no HIS import was sent.";
+                } catch {
+                    status.textContent = "The archive copy was not confirmed. Check the NAS before retrying.";
+                } finally {
+                    verified = null;
+                    preview.disabled = filename.disabled = false;
+                }
+            });
+        });
+    }
+
+    function quarantineRecovery(parent, enabled) {
+        const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
+        element("h2", "Quarantine recovery and edit resync", element("summary", "", panel));
+        if (!enabled) {
+            element("p", "Quarantine retry requires a configured and verified staging intake service.", panel);
+            return;
+        }
+        const form = element("form", "", panel, "mpa-run-controls");
+        const label = element("label", "Exact quarantined TXT filename", form);
+        const filename = element("input", "", label, "form-control");
+        filename.required = true;
+        const preview = element("button", "Review retry", form, "btn btn-default");
+        preview.type = "submit";
+        const apply = element("button", "Queue verified retry", form, "btn btn-primary");
+        apply.type = "button";
+        apply.disabled = true;
+        const status = element("p", "", panel, "mpa-status");
+        status.setAttribute("role", "status");
+        let verified;
+        filename.addEventListener("input", () => {
+            verified = null;
+            apply.disabled = true;
+            status.textContent = "";
+        });
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            verified = null;
+            preview.disabled = filename.disabled = apply.disabled = true;
+            status.textContent = "Checking the quarantined revision and ERPNext records…";
+            try {
+                const name = filename.value.trim();
+                const data = await frappe.xcall("medical_prescription_admin.recovery.preview_quarantine", { filename: name });
+                verified = { filename: name, expected_sha256: data.sha256 };
+                apply.disabled = false;
+                status.textContent = "Verified revision · " + data.reconciliation + ". A backup will be kept before queuing.";
+            } catch {
+                status.textContent = "This revision could not be verified for retry. Review the error details.";
+            } finally {
+                preview.disabled = filename.disabled = false;
+            }
+        });
+        apply.addEventListener("click", () => {
+            if (!verified) return;
+            frappe.confirm("Queue this verified quarantine file for the next OmniSync run?", async () => {
+                if (!verified || apply.disabled) return;
+                preview.disabled = filename.disabled = apply.disabled = true;
+                try {
+                    await frappe.xcall("medical_prescription_admin.recovery.retry_quarantine", verified);
+                    status.textContent = "Queued for OmniSync. Check the processing report for the ERPNext outcome.";
+                } catch {
+                    status.textContent = "The handoff was not confirmed. Check intake, quarantine, and the audit before retrying.";
+                } finally {
+                    verified = null;
+                    preview.disabled = filename.disabled = false;
+                }
+            });
+        });
     }
 
     function operationalAlerts(parent, data) {
@@ -687,28 +904,20 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 element("dt", check.name, card);
                 element("dd", check.state, card, check.ok ? "mpa-ok" : "mpa-attention");
             });
-            const host = element("section", "", content);
-            element("h2", "Web host", host);
-            const hostGrid = element("dl", "", host, "mpa-health");
-            for (const [label, value, suffix] of [
-                ["Memory used", data.host_health.memory_percent, "%"],
-                ["Site disk used", data.host_health.disk_percent, "%"],
-                ["1-minute system load", data.host_health.load_1m, ""],
-            ]) {
-                const card = element("div", "", hostGrid, "mpa-panel");
-                element("dt", label, card);
-                element("dd", value === null ? "Unavailable" : String(value) + suffix, card);
-            }
+            dashboardSummary(content, data);
             const operations = element("div", "", content, "mpa-operations");
             records("Recent errors", data.errors, "creation", "error-log", operations);
             records("Transaction Deletion Records", data.deletion_records, "modified", "transaction-deletion-record", operations);
 
             serverRuns(content, data.omnisync);
+            serverHistory(content);
             const openFile = fileLookup(content);
             importReport(content, data.omnisync, openFile);
             reconciliation(content, openFile);
             logExplorer(content);
             uploadPreview(content);
+            archiveRecovery(content, data.archive_retry_enabled);
+            quarantineRecovery(content, data.quarantine_retry_enabled);
             securityCenter(content, data.security_checks);
             intakeAudit(content, data.intake_audit);
 

@@ -7,7 +7,7 @@
  "fields": [
   {"fieldname": "filename", "fieldtype": "Data", "label": "HIS File", "reqd": 1, "read_only": 1},
   {"fieldname": "fingerprint", "fieldtype": "Data", "label": "SHA-256", "reqd": 1, "read_only": 1},
-  {"fieldname": "state", "fieldtype": "Select", "label": "Handoff State", "options": "Requested\nQueued\nDeclined\nUnconfirmed", "reqd": 1, "read_only": 1}
+  {"fieldname": "state", "fieldtype": "Select", "label": "Handoff State", "options": "Requested\nQueued\nDeclined\nUnconfirmed\nArchive requested\nArchived", "reqd": 1, "read_only": 1}
  ],
  "permissions": [{"role": "Administrator", "read": 1}]
 }

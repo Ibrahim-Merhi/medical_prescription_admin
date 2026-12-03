@@ -2,12 +2,15 @@
 
 import argparse
 import csv
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import tempfile
+from urllib.parse import quote
 
 
 LOGS = ("last_run.txt", "runs.log", "cron.log", "run.log")
@@ -216,6 +219,35 @@ def collect(directory):
     }
 
 
+
+def retain_history(path, events, days):
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o640)
+    os.close(fd)
+    with closing(sqlite3.connect(path, timeout=5)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS event (
+            time TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL,
+            PRIMARY KEY (time, source, detail)
+        ) WITHOUT ROWID""")
+        db.executemany("INSERT OR IGNORE INTO event VALUES (?, ?, ?)", (
+            (event["time"], event["source"], json.dumps(event, sort_keys=True))
+            for event in events if event["time"][:10] >= cutoff
+        ))
+        db.execute("DELETE FROM event WHERE time < ?", (cutoff,))
+
+
+def history_page(path, source, offset, page_size):
+    uri = "file:" + quote(str(Path(path).absolute())) + "?mode=ro"
+    where = "WHERE source = ?" if source else ""
+    params = [source] if source else []
+    with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
+        rows = db.execute(
+            f"SELECT detail FROM event {where} ORDER BY time DESC, source, detail LIMIT ? OFFSET ?",
+            (*params, page_size + 1, offset),
+        ).fetchall()
+    return [json.loads(row[0]) for row in rows[:page_size]], len(rows) > page_size
+
+
 def read_report(path):
     with Path(path).open("rb") as stream:
         data = json.loads(stream.read(TAIL_BYTES))
@@ -248,14 +280,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log-directory", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--history", type=Path)
+    parser.add_argument("--retention-days", type=int, default=30)
     args = parser.parse_args()
+    if not 1 <= args.retention_days <= 90:
+        parser.error("--retention-days must be between 1 and 90")
+    report = collect(args.log_directory)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=args.output.parent, delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump(collect(args.log_directory), stream)
+            json.dump(report, stream)
         temporary.chmod(0o640)
         temporary.replace(args.output)
+        if args.history:
+            retain_history(args.history, report["events"], args.retention_days)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

@@ -104,3 +104,16 @@ Open **NAS reconciliation** to compare a page of filenames in an indexed folder 
 **Security Center** reports the enabled HIS API Server Script's Guest setting, site Developer Mode, and whether a manual intake socket is configured. **Operational alerts** highlights stale OmniSync snapshots, high web-host utilization, and configuration findings requiring attention. These are dashboard checks, not a penetration assessment or a scheduled notification service.
 
 **Manual intake audit** records the filename, SHA-256 digest, submitting account, time, and handoff state. A request is recorded before the socket handoff. A timeout is marked unconfirmed and should be resolved against the service journal and intake location before retrying. The audit excludes TXT contents and credentials. It covers the manual admission handoff, rather than all hospital administrative actions.
+
+### Retained OmniSync server history
+
+Update the installed collector and add `--history /var/lib/medical-admin/omnisync-history.sqlite` to its existing collection command. Set `mpa_omnisync_history_path` on the site to the same path. Use the existing restricted report directory and run the collector as `rootnini`. Set `--retention-days` to 1–90 days if the default of 30 days is unsuitable. History contains deduplicated recognized events sampled from the bounded log tails. It is not a raw server log archive.
+
+### Recovery controls on hospital staging
+
+After migrating, update the standalone `his_intake.py` used by the intake service, including its systemd registration if this is a first install. Leave the recovery flags unset on production. On an isolated staging site, enable the recovery functions individually with `mpa_enable_archive_retry`, `mpa_enable_quarantine_retry`, and `mpa_enable_patient_edit_resync` set to `1`. The latter also requires quarantine retry. The intake socket must be configured.
+
+- Archive-only recovery verifies the saved successful edit filename and SHA-256, then creates the missing Done copy under the shared lock. It leaves the incoming source intact and does not call the HIS ERPNext API. Existing archive copies require review.
+- Admission quarantine retry requires compatible ERPNext identifiers and no prior admission or active conflict. It backs up the reviewed file, removes only matching failed-file entries, and puts the file back into the existing intake.
+- Patient-edit resync handles eligible quarantined, never-successful edits with a matching open admission. It blocks conflicting state, prior successful or active revisions, and ERPNext records modified after the source file. The file modification check is a conservative screening condition, not proof of HIS revision order.
+- Test target NAS hard-link behavior, service permissions, the same lock used by both engines, simultaneous SyncPack writes, restore of the quarantine backup, and the final ERPNext processing outcome. Verify the dedicated HIS API caller and its server-side identity and concurrency checks before enabling any production recovery.
