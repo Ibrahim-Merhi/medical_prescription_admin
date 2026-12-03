@@ -1,9 +1,12 @@
+import sqlite3
+
 import frappe
 from frappe.utils import get_system_timezone, now_datetime
 
 from medical_prescription_admin.authorization import require_administrator
 from medical_prescription_admin.operations import host_health
 from medical_prescription_admin.omnisync_report import read_report
+from medical_prescription_admin.his_catalog import latest_file_times
 
 
 def _omnisync():
@@ -11,9 +14,19 @@ def _omnisync():
     if not path:
         return {"available": False, "reason": "Server log collector is not configured."}
     try:
-        return {"available": True, **read_report(path)}
+        report = {"available": True, **read_report(path)}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {"available": False, "reason": "Server log snapshot is unavailable or invalid."}
+    catalog = frappe.conf.get("mpa_his_catalog_path")
+    if catalog:
+        rows = [row for entries in report["imports"].values() for row in entries or []]
+        try:
+            modified = latest_file_times(catalog, [row["filename"] for row in rows])
+        except (OSError, sqlite3.Error):
+            modified = {}
+        for row in rows:
+            row["file_modified"] = modified.get(row["filename"])
+    return report
 
 
 @frappe.whitelist(methods=["GET"])

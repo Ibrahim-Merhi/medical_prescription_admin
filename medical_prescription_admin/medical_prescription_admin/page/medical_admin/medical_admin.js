@@ -392,7 +392,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             }
             const table = element("table", "", results);
             const heading = element("tr", "", element("thead", "", table));
-            for (const column of ["HIS file", "ERPNext outcome"]) element("th", column, heading);
+            for (const column of ["HIS file", "ERPNext outcome", "Processed at", "File last modified"]) element("th", column, heading);
             const body = element("tbody", "", table);
             for (const row of rows) {
                 const tr = element("tr", "", body);
@@ -400,6 +400,8 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 file.type = "button";
                 file.addEventListener("click", () => openFile(row.filename));
                 element("td", row.result, tr);
+                element("td", row.processed_at ? new Date(row.processed_at).toLocaleString() : "Not recorded", tr);
+                element("td", row.file_modified == null ? "Unavailable" : new Date(row.file_modified * 1000).toLocaleString(), tr);
             }
         });
         function selectSource() {

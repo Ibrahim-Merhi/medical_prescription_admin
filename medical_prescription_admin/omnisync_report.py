@@ -127,6 +127,16 @@ def _import_result(raw):
     return IMPORT_ACTIONS.get(action, "Unclassified") if isinstance(action, str) else "Unclassified"
 
 
+
+def _processed_at(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00", value):
+        return None
+    try:
+        return datetime.fromisoformat(value).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
 def collect_imports(directory):
     reports = {}
     for source, kind in IMPORT_LOGS.items():
@@ -141,9 +151,12 @@ def collect_imports(directory):
                 fields = next(csv.reader([line.lstrip("\ufeff")], strict=True), [])
             except csv.Error:
                 continue
-            if len(fields) != 8 or not HIS_FILENAME.fullmatch(fields[0]) or fields[0][0] != kind:
+            if len(fields) not in (8, 9) or not HIS_FILENAME.fullmatch(fields[0]) or fields[0][0] != kind:
                 continue
-            events.append({"filename": fields[0], "result": _import_result(fields[-1])})
+            event = {"filename": fields[0], "result": _import_result(fields[7])}
+            if len(fields) == 9 and (processed := _processed_at(fields[8])):
+                event["processed_at"] = processed
+            events.append(event)
             if len(events) == MAX_EVENTS:
                 break
         reports[source] = events
@@ -166,7 +179,10 @@ def _read_imports(raw):
                 isinstance(name, str) and HIS_FILENAME.fullmatch(name) and name[0] == kind
                 and isinstance(result, str) and result in IMPORT_RESULTS
             ):
-                reports[source].append({"filename": name, "result": result})
+                event = {"filename": name, "result": result}
+                if processed := _processed_at(row.get("processed_at")):
+                    event["processed_at"] = processed
+                reports[source].append(event)
     return reports
 
 

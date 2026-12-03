@@ -39,11 +39,14 @@ class OmniSyncReportTests(unittest.TestCase):
             with (root / "upload_edit_log.csv").open("w", encoding="utf-8-sig", newline="") as stream:
                 writer = csv.writer(stream, quoting=csv.QUOTE_ALL)
                 for action in ("created", "case_updated", "active_admission"):
-                    writer.writerow([
+                    row = [
                         filename, "Synthetic patient", "0000012", "0054",
                         "Synthetic practitioner", "Synthetic service", "Synthetic floor",
                         json.dumps({"message": {"status": "success", "action": action}}),
-                    ])
+                    ]
+                    if action == "active_admission":
+                        row.append("2026-12-03T02:00:00+00:00")
+                    writer.writerow(row)
             data = collect(root)
             output = root / "report.json"
             output.write_text(json.dumps(data), encoding="utf-8")
@@ -55,3 +58,5 @@ class OmniSyncReportTests(unittest.TestCase):
                 ["Active admission conflict", "Existing admission updated", "Admission created"],
             )
             self.assertEqual(result["upload_edit_log.csv"][0]["filename"], filename)
+            self.assertEqual(result["upload_edit_log.csv"][0]["processed_at"], "2026-12-03T02:00:00+00:00")
+            self.assertNotIn("processed_at", result["upload_edit_log.csv"][1])

@@ -93,6 +93,20 @@ def lookup(path, query):
     }
 
 
+
+def latest_file_times(path, filenames):
+    filenames = sorted(set(filenames))
+    if not filenames:
+        return {}
+    uri = "file:" + quote(str(Path(path).absolute())) + "?mode=ro"
+    placeholders = ", ".join("?" for _ in filenames)
+    with sqlite3.connect(uri, uri=True) as db:
+        return dict(db.execute(
+            f"SELECT name, MAX(modified) FROM file WHERE name IN ({placeholders}) GROUP BY name",
+            filenames,
+        ))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nas-root", required=True, type=Path)
