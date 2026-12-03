@@ -1,0 +1,50 @@
+.mpa-app {
+    --mpa-surface: var(--card-bg, #fff);
+    --mpa-border: var(--border-color, #dce5ec);
+    --mpa-text: var(--text-color, #163045);
+    --mpa-muted: var(--text-muted, #536879);
+    color: var(--mpa-text);
+    max-width: 76rem;
+    margin-inline: auto;
+    padding: clamp(1rem, 3vw, 3rem);
+}
+
+.mpa-app .mpa-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block-end: 1.5rem;
+    margin-block-end: 1.75rem;
+    border-bottom: 1px solid var(--mpa-border);
+}
+
+.mpa-app h1 {
+    margin: .5rem 0;
+    font-size: clamp(1.7rem, 4vw, 2.5rem);
+    line-height: 1.15;
+}
+
+.mpa-app h2 { font-size: 1.15rem; }
+.mpa-app p { color: var(--mpa-muted); margin: 0; }
+
+.mpa-app .mpa-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 1rem;
+    margin-block-end: 1.5rem;
+}
+
+.mpa-app .mpa-card,
+.mpa-app .mpa-refresh {
+    background: var(--mpa-surface);
+    border: 1px solid var(--mpa-border);
+    border-radius: .65rem;
+    padding: 1rem;
+}
+
+.mpa-app .mpa-refresh { color: var(--mpa-text); }
+.mpa-app dt { color: var(--mpa-muted); }
+.mpa-app dd { margin: .35rem 0 0; font-weight: 600; }
+.mpa-app a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
