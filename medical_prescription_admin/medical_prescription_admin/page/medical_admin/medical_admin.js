@@ -151,6 +151,47 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         form.requestSubmit();
     }
 
+    function paginate(parent, renderPage) {
+        const pageSize = 10;
+        let rows = [];
+        let pageIndex = 0;
+        const paging = element("div", "", parent, "mpa-report-paging");
+        const previous = element("button", "Previous", paging, "btn btn-default btn-sm");
+        const summary = element("span", "", paging);
+        const next = element("button", "Next", paging, "btn btn-default btn-sm");
+        previous.type = next.type = "button";
+        summary.setAttribute("role", "status");
+
+        function update() {
+            const start = pageIndex * pageSize;
+            const visible = rows.slice(start, start + pageSize);
+            paging.hidden = rows.length <= pageSize;
+            previous.disabled = pageIndex === 0;
+            next.disabled = start + pageSize >= rows.length;
+            summary.textContent = visible.length ? (start + 1) + "–" + (start + visible.length) + " of " + rows.length : "";
+            renderPage(visible);
+        }
+
+        previous.addEventListener("click", () => {
+            if (pageIndex > 0) {
+                pageIndex -= 1;
+                update();
+            }
+        });
+        next.addEventListener("click", () => {
+            if ((pageIndex + 1) * pageSize < rows.length) {
+                pageIndex += 1;
+                update();
+            }
+        });
+
+        return (filteredRows) => {
+            rows = filteredRows;
+            pageIndex = 0;
+            update();
+        };
+    }
+
     function serverRuns(parent, report) {
         const panel = element("section", "", parent, "mpa-panel mpa-log-panel");
         element("h2", "OmniSync server and cron activity", panel);
@@ -213,8 +254,7 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             element("th", label, header);
         }
         const body = element("tbody", "", table);
-        function updateSource() {
-            const visible = report.events.filter((event) => !source.value || event.source === source.value);
+        const updatePage = paginate(panel, (visible) => {
             reader.textContent = visible.map(entryText).join("\n");
             body.replaceChildren();
             for (const event of visible) {
@@ -226,6 +266,9 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                     counts.every((value) => value === null) ? null : counts.map((value) => value ?? "—").join(" / "),
                 ]) element("td", String(value ?? "—"), row);
             }
+        });
+        function updateSource() {
+            updatePage(report.events.filter((event) => !source.value || event.source === source.value));
         }
         source.addEventListener("change", updateSource);
         showMode();
@@ -247,10 +290,9 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         element("option", "Admission files (A)", source).value = "upload_log.csv";
         element("option", "Patient edit files (E)", source).value = "upload_edit_log.csv";
         const results = element("div", "", panel);
-        function render() {
+        const updatePage = paginate(panel, (rows) => {
             results.replaceChildren();
-            const rows = report.imports?.[source.value];
-            if (!rows) {
+            if (!Array.isArray(report.imports?.[source.value])) {
                 element("p", "Import log unavailable. Check that the updated collector has refreshed the snapshot.", results);
                 return;
             }
@@ -267,9 +309,12 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 element("td", row.filename, tr);
                 element("td", row.result, tr);
             }
+        });
+        function selectSource() {
+            updatePage(report.imports?.[source.value] || []);
         }
-        source.addEventListener("change", render);
-        render();
+        source.addEventListener("change", selectSource);
+        selectSource();
     }
 
     function uploadPreview(parent) {

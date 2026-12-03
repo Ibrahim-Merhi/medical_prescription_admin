@@ -163,3 +163,13 @@
 @media (max-width: 36rem) {
     .mpa-desk .mpa-upload-form > button { width: 100%; }
 }
+
+.mpa-desk .mpa-report-paging {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+    margin-top: .75rem;
+    color: var(--mpa-muted);
+}
+.mpa-desk .mpa-report-paging[hidden] { display: none; }
