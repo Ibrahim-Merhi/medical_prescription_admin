@@ -11,6 +11,7 @@ import re
 import frappe
 
 from medical_prescription_admin.authorization import require_administrator
+from medical_prescription_admin.intake_status import intake_status
 
 
 MAX_BYTES = 256 * 1024
@@ -121,8 +122,8 @@ def preview_txt(filename, content):
     if not preview["errors"]:
         preview["reconciliation"] = _reconcile(preview["medical_file"], preview["case_number"])
     preview["can_queue"] = bool(
-        frappe.conf.get("mpa_his_intake_socket")
-        and preview["type"] == "Admission"
+        preview["type"] == "Admission"
         and preview.get("reconciliation") in {"Missing admission", "Missing patient and admission"}
+        and intake_status()["ready"]
     )
     return preview

@@ -620,11 +620,30 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         next.addEventListener("click", () => loadHistory(offset + 10));
     }
 
-    function archiveRecovery(parent, enabled) {
+    async function monitorRecovery(audit, status) {
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+            const result = await frappe.xcall("medical_prescription_admin.recovery.recovery_status",
+                { audit_name: audit }, "GET");
+            if (result.state === "Archived") {
+                status.textContent = "Archive copy created. No HIS import was sent.";
+                return;
+            }
+            if (result.state === "Queued") {
+                status.textContent = "Queued for OmniSync. Check the processing report for the ERPNext outcome.";
+                return;
+            }
+            status.textContent = "Recovery " + audit + " · " + result.state;
+            if (!["Waiting for worker", "Checking evidence"].includes(result.state)) return;
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+        status.textContent = "Recovery " + audit + " is still pending. Check Manual intake audit.";
+    }
+
+    function archiveRecovery(parent, enabled, intake) {
         const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup mpa-recovery");
         element("h2", "Archive-only recovery", element("summary", "", panel));
         if (!enabled) {
-            element("p", "Archive recovery requires a configured and verified staging intake service.", panel);
+            element("p", intake.ready ? "Archive recovery is disabled in this site's settings." : intake.reason, panel);
             return;
         }
         element("p", "Recover an archive copy for a patient edit whose exact checksum is already marked successful.", panel);
@@ -668,8 +687,8 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
                 if (!verified || apply.disabled) return;
                 preview.disabled = filename.disabled = apply.disabled = true;
                 try {
-                    await frappe.xcall("medical_prescription_admin.recovery.retry_archive", verified);
-                    status.textContent = "Archive copy created. The incoming file was retained and no HIS import was sent.";
+                    const job = await frappe.xcall("medical_prescription_admin.recovery.retry_archive", verified);
+                    await monitorRecovery(job.audit, status);
                 } catch {
                     status.textContent = "The archive copy was not confirmed. Check the NAS before retrying.";
                 } finally {
@@ -680,11 +699,11 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         });
     }
 
-    function quarantineRecovery(parent, enabled) {
+    function quarantineRecovery(parent, enabled, intake) {
         const panel = element("details", "", parent, "mpa-panel mpa-log-panel mpa-file-lookup");
         element("h2", "Quarantine recovery and edit resync", element("summary", "", panel));
         if (!enabled) {
-            element("p", "Quarantine retry requires a configured and verified staging intake service.", panel);
+            element("p", intake.ready ? "Quarantine recovery is disabled in this site's settings." : intake.reason, panel);
             return;
         }
         const form = element("form", "", panel, "mpa-run-controls");
@@ -712,9 +731,14 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             try {
                 const name = filename.value.trim();
                 const data = await frappe.xcall("medical_prescription_admin.recovery.preview_quarantine", { filename: name });
-                verified = { filename: name, expected_sha256: data.sha256 };
+                verified = data.reconciliation_only
+                    ? { filename: name }
+                    : { filename: name, expected_sha256: data.sha256 };
+                apply.textContent = data.reconciliation_only ? "Record reconciliation" : "Queue verified retry";
                 apply.disabled = false;
-                status.textContent = "Verified revision · " + data.reconciliation + ". A backup will be kept before queuing.";
+                status.textContent = data.reconciliation_only
+                    ? "ERPNext has a matching patient and admission. Record the match without reimporting."
+                    : "Verified revision · " + data.reconciliation + ". A backup will be kept before queuing.";
             } catch {
                 status.textContent = "This revision could not be verified for retry. Review the error details.";
             } finally {
@@ -723,12 +747,18 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
         });
         apply.addEventListener("click", () => {
             if (!verified) return;
-            frappe.confirm("Queue this verified quarantine file for the next OmniSync run?", async () => {
+            const reconciliationOnly = !verified.expected_sha256;
+            const prompt = reconciliationOnly
+                ? "Record the matching ERPNext patient and admission without reimporting?"
+                : "Queue this verified quarantine file for the next OmniSync run?";
+            frappe.confirm(prompt, async () => {
                 if (!verified || apply.disabled) return;
                 preview.disabled = filename.disabled = apply.disabled = true;
                 try {
-                    await frappe.xcall("medical_prescription_admin.recovery.retry_quarantine", verified);
-                    status.textContent = "Queued for OmniSync. Check the processing report for the ERPNext outcome.";
+                    const action = reconciliationOnly ? "reconcile_quarantine" : "retry_quarantine";
+                    const result = await frappe.xcall("medical_prescription_admin.recovery." + action, verified);
+                    if (reconciliationOnly) status.textContent = "Match recorded in Manual intake audit. No HIS file was moved or imported.";
+                    else await monitorRecovery(result.audit, status);
                 } catch {
                     status.textContent = "The handoff was not confirmed. Check intake, quarantine, and the audit before retrying.";
                 } finally {
@@ -916,8 +946,8 @@ frappe.pages["medical-admin"].on_page_load = (wrapper) => {
             reconciliation(content, openFile);
             logExplorer(content);
             uploadPreview(content);
-            archiveRecovery(content, data.archive_retry_enabled);
-            quarantineRecovery(content, data.quarantine_retry_enabled);
+            archiveRecovery(content, data.archive_retry_enabled, data.intake_status);
+            quarantineRecovery(content, data.quarantine_retry_enabled, data.intake_status);
             securityCenter(content, data.security_checks);
             intakeAudit(content, data.intake_audit);
 

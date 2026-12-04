@@ -117,3 +117,23 @@ After migrating, update the standalone `his_intake.py` used by the intake servic
 - Admission quarantine retry requires compatible ERPNext identifiers and no prior admission or active conflict. It backs up the reviewed file, removes only matching failed-file entries, and puts the file back into the existing intake.
 - Patient-edit resync handles eligible quarantined, never-successful edits with a matching open admission. It blocks conflicting state, prior successful or active revisions, and ERPNext records modified after the source file. The file modification check is a conservative screening condition, not proof of HIS revision order.
 - Test target NAS hard-link behavior, service permissions, the same lock used by both engines, simultaneous SyncPack writes, restore of the quarantine backup, and the final ERPNext processing outcome. Verify the dedicated HIS API caller and its server-side identity and concurrency checks before enabling any production recovery.
+
+### Hospital activation verification
+
+The site configuration is necessary but does not establish that the service is working. Medical Admin now queries the local service using the restricted socket and requires its health check to see a mounted share, the existing writable shared lock, and writable intake, archive, quarantine and backup directories. Verify the separate hospital staging setup before enabling any execution options.
+
+Run these checks on the VM that hosts the staging site, substituting the verified staging paths:
+
+```sh
+hostname
+findmnt --mountpoint "$staging_nas" -no TARGET,SOURCE,FSTYPE
+sudo -u rootnini test -w "$staging_omnisync/hisscript.lock"
+sudo systemctl status mpa-his-intake.socket --no-pager
+stat -c '%U %a %n' /run/mpa-his-intake.sock
+```
+
+As the staging Frappe user, run `bench --site "$staging_site" list-apps` and `bench doctor` from the staging bench. Confirm the application schema is migrated, Redis and the short worker are running, the socket owner matches `--account`, and the active cron wrapper and both engine modes use the staged directories and staging HIS API. Compare the mounted share's source with the production share and verify that the stage cannot use the production HIS endpoint or credentials. A DNS name or a socket claiming healthy does not verify isolation.
+
+Install the verified `his_intake.py` and the two systemd units following the staging instructions above, then enable and start `mpa-his-intake.socket`. Use the site settings above to select the requested features. The dashboard should report that the service and its directories responded. The controls remain unavailable if the service cannot answer or lacks a required directory.
+
+For acceptance, submit synthetic cases for a missing archive, a quarantined new admission, a quarantined admission already present in ERPNext, and an eligible and stale quarantined edit. Observe `Waiting for worker`, `Checking evidence`, and the final handoff result in Manual intake audit. A reconciled admission records its identity match without moving the file or reimporting. A queued retry still requires checking the actual OmniSync outcome. An archive success must show a new copy with the exact digest and zero clinical API requests. Verify simultaneous arrivals, credentials/TLS, permission denial, busy locking, retries after worker interruption, and clinical data freshness through the actual HIS endpoint. Edit replay must stay disabled until the HIS API can enforce the revision/record freshness check through its clinical write; a check before asynchronous queuing alone cannot eliminate intervening writes.

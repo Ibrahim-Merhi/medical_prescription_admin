@@ -175,6 +175,29 @@ def archive_processed_edit(nas, workdir, filename, expected_sha256=None):
 
 
 
+
+def quarantine_evidence(workdir, filename):
+    if not isinstance(filename, str) or not PENDING_NAME.fullmatch(filename):
+        raise IntakeError("Use an exact quarantined HIS TXT filename.")
+    quarantine = workdir / "quarantine"
+    if quarantine.is_symlink() or not quarantine.is_dir():
+        raise IntakeError("The quarantine directory is unavailable.")
+    try:
+        fd = os.open(quarantine / filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise IntakeError("The quarantined file is unavailable.") from None
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise IntakeError("The quarantined source is not a regular TXT file.")
+        content = stream.read(MAX_BYTES + 1)
+    if not 0 < len(content) <= MAX_BYTES:
+        raise IntakeError("The quarantined file is empty or exceeds the manual intake size limit.")
+    return {
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "content": base64.b64encode(content).decode("ascii"),
+    }
+
+
 def recover_quarantined_file(nas, workdir, filename, expected_sha256=None):
     if not isinstance(filename, str) or not (match := PENDING_NAME.fullmatch(filename)):
         raise IntakeError("Use an exact quarantined admission or patient-edit TXT filename.")
@@ -310,6 +333,24 @@ def _publish_copy(destination, content):
             temporary.unlink(missing_ok=True)
 
 
+
+def intake_health(nas, workdir):
+    """Report observable filesystem prerequisites without writing to them."""
+    if not nas.is_mount():
+        return {"ready": False, "reason": "The configured HIS share is not mounted."}
+    lock = workdir / "hisscript.lock"
+    if lock.is_symlink() or not lock.is_file() or not os.access(lock, os.R_OK | os.W_OK):
+        return {"ready": False, "reason": "The existing OmniSync lock is unavailable to the intake account."}
+    folders = (
+        nas / "imported", nas / "done", nas / "edit-patient", nas / "edit-patient-done",
+        workdir / "quarantine", workdir / "backups",
+    )
+    if any(folder.is_symlink() or not folder.is_dir() or not os.access(folder, os.R_OK | os.W_OK | os.X_OK)
+           for folder in folders):
+        return {"ready": False, "reason": "An intake, archive, quarantine, or backup directory is unavailable."}
+    return {"ready": True, "protocol": 1}
+
+
 def serve(connection, account, nas, workdir):
     credentials = struct.Struct("3i")
     _, uid, _ = credentials.unpack(connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size))
@@ -322,7 +363,11 @@ def serve(connection, account, nas, workdir):
             raise IntakeError("Invalid admission request.")
         request = json.loads(raw)
         operation = request.get("operation", "queue_admission")
-        if operation in {"archive_preview", "archive_execute"}:
+        if operation == "health":
+            result = intake_health(nas, workdir)
+        elif operation == "reconcile_preview":
+            result = quarantine_evidence(workdir, request["filename"])
+        elif operation in {"archive_preview", "archive_execute"}:
             expected = request["expected_sha256"] if operation == "archive_execute" else None
             if operation == "archive_execute" and (
                 not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected)

@@ -8,6 +8,7 @@ from medical_prescription_admin.operations import host_health
 from medical_prescription_admin.security_overview import security_checks
 from medical_prescription_admin.omnisync_report import read_report
 from medical_prescription_admin.his_catalog import latest_file_times
+from medical_prescription_admin.intake_status import intake_status
 
 
 def _omnisync():
@@ -36,10 +37,12 @@ def load_overview():
     frappe.local.response_headers["Cache-Control"] = "private, no-store"
     installed = set(frappe.get_installed_apps())
     deletion_available = frappe.db.exists("DocType", "Transaction Deletion Record")
+    intake = intake_status()
     return {
         "site": frappe.local.site,
-        "archive_retry_enabled": bool(frappe.conf.get("mpa_his_intake_socket") and cint(frappe.conf.get("mpa_enable_archive_retry"))),
-        "quarantine_retry_enabled": bool(frappe.conf.get("mpa_his_intake_socket") and cint(frappe.conf.get("mpa_enable_quarantine_retry"))),
+        "intake_status": intake,
+        "archive_retry_enabled": bool(intake["ready"] and cint(frappe.conf.get("mpa_enable_archive_retry"))),
+        "quarantine_retry_enabled": bool(intake["ready"] and cint(frappe.conf.get("mpa_enable_quarantine_retry"))),
         "host_health": host_health(),
         "security_checks": security_checks(),
         "intake_audit": frappe.get_list(

@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo
 from medical_prescription_admin.authorization import require_administrator
 from medical_prescription_admin.his_catalog import NAME
 from medical_prescription_admin.his_intake import MAX_REQUEST
+from medical_prescription_admin.intake_status import intake_status
 from medical_prescription_admin.his_preview import _reconcile, preview_txt
 from medical_prescription_admin.manual_sync import _record_result
 
 
 def _archive_request(filename, fingerprint=None, audit=None):
     path = frappe.conf.get("mpa_his_intake_socket")
-    if not path or not cint(frappe.conf.get("mpa_enable_archive_retry")):
+    if not path or not cint(frappe.conf.get("mpa_enable_archive_retry")) or not intake_status()["ready"]:
         frappe.throw("Archive-only recovery is not enabled on this site.")
     matched = NAME.fullmatch(filename) if isinstance(filename, str) else None
     if not matched or not filename.startswith("E_"):
@@ -67,43 +68,44 @@ def preview_archive(filename):
 @frappe.whitelist(methods=["POST"])
 def retry_archive(filename, expected_sha256):
     require_administrator()
-    match = NAME.fullmatch(filename) if isinstance(filename, str) else None
-    if not match or not filename.startswith("E_") or not isinstance(expected_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha256):
+    preview = preview_archive(filename)
+    if preview["sha256"] != expected_sha256:
         frappe.throw("Preview the exact edit revision before archiving.")
-    audit = frappe.get_doc({
-        "doctype": "HIS Intake Audit", "filename": filename,
-        "fingerprint": expected_sha256, "state": "Archive requested",
-    }).insert(ignore_permissions=True)
-    frappe.db.commit()
-    return _archive_request(filename, expected_sha256, audit)
+    return _submit_recovery(filename, expected_sha256, "Archive")
+
 
 
 def _quarantine_request(filename, operation, fingerprint=None):
     path = frappe.conf.get("mpa_his_intake_socket")
-    if not path or not cint(frappe.conf.get("mpa_enable_quarantine_retry")):
+    if not path or not cint(frappe.conf.get("mpa_enable_quarantine_retry")) or not intake_status()["ready"]:
         frappe.throw("Quarantine retry is not enabled on this site.")
     matched = NAME.fullmatch(filename) if isinstance(filename, str) else None
     if not matched:
         frappe.throw("Use an exact quarantined admission or patient-edit TXT filename.")
     state = _reconcile(matched[1], matched[2])
+    reconciliation_only = False
     if filename.startswith("E_"):
         if not cint(frappe.conf.get("mpa_enable_patient_edit_resync")):
             frappe.throw("Patient-edit resync is not enabled on this site.")
         if state not in {"Existing admission · Admitted", "Existing admission · Admission Scheduled"}:
             frappe.throw("Patient-edit resync requires a matching open admission.")
     else:
-        if state not in {"Missing patient and admission", "Missing admission"}:
+        reconciliation_only = operation == "quarantine_preview" and state.startswith("Existing admission")
+        if not reconciliation_only and state not in {"Missing patient and admission", "Missing admission"}:
             frappe.throw("Existing or conflicting ERPNext records require review.")
-        if frappe.db.exists("Inpatient Record", {"custom_case_number": matched[2]}):
+        if not reconciliation_only and frappe.db.exists("Inpatient Record", {"custom_case_number": matched[2]}):
             frappe.throw("An admission already uses this case number.")
-        patient = frappe.db.get_value("Patient", {"custom_medical_file": matched[1]}, "name")
+        patient = None if reconciliation_only else frappe.db.get_value("Patient", {"custom_medical_file": matched[1]}, "name")
         if patient and frappe.db.exists("Inpatient Record", {
             "patient": patient,
             "docstatus": ["!=", 2],
             "status": ["in", ["Admission Scheduled", "Admitted", "Discharge Scheduled"]],
         }):
             frappe.throw("The patient already has an active admission.")
-    payload = {"operation": operation, "filename": filename, "expected_sha256": fingerprint}
+    payload = {
+        "operation": "reconcile_preview" if reconciliation_only else operation,
+        "filename": filename, "expected_sha256": fingerprint,
+    }
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(12)
@@ -117,6 +119,8 @@ def _quarantine_request(filename, operation, fingerprint=None):
     if not isinstance(result, dict) or result.get("reason"):
         frappe.throw(result.get("reason", "The host declined the operation.") if isinstance(result, dict)
                      else "The host returned an invalid response.")
+    if reconciliation_only:
+        result.update(reconciliation_only=True, reconciliation=state)
     return result
 
 
@@ -127,6 +131,8 @@ def preview_quarantine(filename):
     preview = preview_txt(filename, result.get("content"))
     if preview["errors"] or result.get("sha256") != preview["sha256"]:
         frappe.throw("The quarantined file failed validation.")
+    if result.get("reconciliation_only"):
+        return {"reconciliation_only": True, "reconciliation": result["reconciliation"]}
     if filename.startswith("E_"):
         modified = result.get("modified")
         if type(modified) is not int:
@@ -148,20 +154,68 @@ def preview_quarantine(filename):
 def retry_quarantine(filename, expected_sha256):
     require_administrator()
     preview = preview_quarantine(filename)
-    if preview["sha256"] != expected_sha256:
-        frappe.throw("The quarantined file changed. Preview it again before confirming.")
-    audit = frappe.get_doc({
-        "doctype": "HIS Intake Audit", "filename": filename,
-        "fingerprint": expected_sha256, "state": "Requested",
+    if preview.get("reconciliation_only") or preview["sha256"] != expected_sha256:
+        frappe.throw("Preview the quarantined revision again before confirming.")
+    return _submit_recovery(filename, expected_sha256, "Quarantine retry")
+
+
+@frappe.whitelist(methods=["POST"])
+def reconcile_quarantine(filename):
+    require_administrator()
+    state = preview_quarantine(filename)
+    if not state.get("reconciliation_only"):
+        frappe.throw("No matching existing admission was confirmed.")
+    doc = frappe.get_doc({
+        "doctype": "HIS Intake Audit", "filename": filename, "operation": "Reconcile", "state": "Reconciled",
     }).insert(ignore_permissions=True)
-    frappe.db.commit()
+    return {"audit": doc.name, "state": "Reconciled"}
+
+
+def _submit_recovery(filename, fingerprint, operation):
+    doc = frappe.get_doc({
+        "doctype": "HIS Intake Audit", "filename": filename, "operation": operation,
+        "fingerprint": fingerprint, "state": "Waiting for worker",
+    }).insert(ignore_permissions=True)
+    frappe.enqueue(
+        "medical_prescription_admin.recovery.run_recovery",
+        queue="short", timeout=90, enqueue_after_commit=True, audit_name=doc.name,
+    )
+    return {"audit": doc.name, "state": doc.state}
+
+
+def run_recovery(audit_name):
+    audit = frappe.get_doc("HIS Intake Audit", audit_name, for_update=True)
+    if audit.owner != "Administrator" or audit.state != "Waiting for worker":
+        return
+    if audit.operation not in {"Archive", "Quarantine retry"}:
+        return
+    frappe.set_user("Administrator")
+    _record_result(audit, "Checking evidence")
     try:
-        result = _quarantine_request(filename, "quarantine_execute", expected_sha256)
+        if audit.operation == "Archive":
+            _archive_request(audit.filename, audit.fingerprint, audit)
+            return
+        preview = preview_quarantine(audit.filename)
+        if preview.get("reconciliation_only") or preview.get("sha256") != audit.fingerprint:
+            _record_result(audit, "Declined")
+            return
+        result = _quarantine_request(audit.filename, "quarantine_execute", audit.fingerprint)
+        if result.get("queued") is not True or result.get("sha256") != audit.fingerprint:
+            _record_result(audit, "Unconfirmed")
+            return
+        _record_result(audit, "Queued")
+    except frappe.ValidationError:
+        audit.reload()
+        if audit.state == "Checking evidence":
+            _record_result(audit, "Unconfirmed")
     except Exception:
         _record_result(audit, "Unconfirmed")
         raise
-    if result.get("queued") is not True or result.get("sha256") != expected_sha256:
-        _record_result(audit, "Unconfirmed")
-        frappe.throw("The host did not confirm the queued revision. Review the intake folder before retrying.")
-    _record_result(audit, "Queued")
-    return {"queued": True}
+
+
+@frappe.whitelist(methods=["GET"])
+def recovery_status(audit_name):
+    require_administrator()
+    frappe.local.response_headers["Cache-Control"] = "private, no-store"
+    doc = frappe.get_doc("HIS Intake Audit", audit_name)
+    return {"state": doc.state, "updated": doc.modified}
